@@ -1,0 +1,34 @@
+{
+  "name": "@snow-me-masti/backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nodemon src/server.js",
+    "start": "node src/server.js",
+    "build": "node --check src/server.js",
+    "lint": "eslint src test",
+    "test": "node --test",
+    "test:integration": "node --test test/database.integration.test.js",
+    "db:verify": "node src/scripts/verify-database.js",
+    "db:indexes": "node src/scripts/create-indexes.js",
+    "db:seed:routes": "node src/scripts/seed-routes.js",
+    "db:cleanup:rooms": "node src/scripts/cleanup-expired-rooms.js"
+  },
+  "dependencies": {
+    "@snow-me-masti/shared": "0.1.0",
+    "bcrypt": "^6.0.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^9.13.6",
+    "socket.io": "^4.8.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9"
+  }
+}

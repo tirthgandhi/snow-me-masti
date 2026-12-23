@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="800" y1="0" x2="800" y2="1000" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#112c49"/>
+      <stop offset=".49" stop-color="#265371"/>
+      <stop offset="1" stop-color="#8ebbd1"/>
+    </linearGradient>
+    <linearGradient id="snow" x1="800" y1="230" x2="800" y2="930" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f3fbff"/>
+      <stop offset="1" stop-color="#a7cbdc"/>
+    </linearGradient>
+    <linearGradient id="ridge" x1="820" y1="400" x2="820" y2="1000" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#537e99"/>
+      <stop offset="1" stop-color="#183752"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="matrix(0 425 -600 0 1110 263)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a9e8ff" stop-opacity=".52"/>
+      <stop offset="1" stop-color="#a9e8ff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1600v1000H0z"/>
+  <path fill="url(#glow)" d="M0 0h1600v1000H0z"/>
+  <circle cx="1170" cy="233" r="80" fill="#e3f5ff" fill-opacity=".72"/>
+  <path fill="#6689a1" d="m0 668 272-225 158 130 309-374 260 324 205-232 396 378v331H0z"/>
+  <path fill="#d9edf6" d="m456 493 283-294 258 323-146-45-105 61-120-109-77 57-93 7z"/>
+  <path fill="#f7fcff" d="m667 274 72-75 111 140-67-20-53 23-34-36-39 18 10-50z"/>
+  <path fill="url(#ridge)" d="m0 744 301-204 225 170 240-202 181 174 239-230 414 251v297H0z"/>
+  <path fill="url(#snow)" d="m300 540 223 170 243-202 182 174 237-230 200 121-209 11-111 103-115-59-129 97-129-57-135 78-126-63-124 67-207 69z"/>
+  <path fill="#173650" d="m0 818 216-132 126 85 97-58 131 74 151-67 140 85 133-82 134 86 137-55 335 120v126H0z"/>
+  <path fill="#eaf7fc" fill-opacity=".74" d="m0 887 250-77 135 70 183-70 150 76 168-78 129 70 194-75 158 80 233-45v162H0z"/>
+  <g fill="#133149">
+    <path d="m170 690 24-69 24 69h-13v34h-22v-34h-13zm73 35 30-86 30 86h-17v46h-26v-46h-17zm111-19 24-69 24 69h-13v34h-22v-34h-13zm888-45 28-82 28 82h-16v42h-24v-42h-16zm87 31 23-66 23 66h-13v34h-20v-34h-13zm77-51 30-88 30 88h-17v47h-26v-47h-17z"/>
+  </g>
+  <g fill="#fff" fill-opacity=".58">
+    <circle cx="281" cy="170" r="2"/><circle cx="414" cy="247" r="2.5"/><circle cx="940" cy="120" r="2"/>
+    <circle cx="1354" cy="366" r="2.5"/><circle cx="1478" cy="180" r="1.8"/><circle cx="1102" cy="472" r="2"/>
+    <circle cx="586" cy="119" r="1.8"/><circle cx="75" cy="355" r="2"/>
+  </g>
+</svg>

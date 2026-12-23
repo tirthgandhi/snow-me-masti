@@ -1,0 +1,15 @@
+export const SOCKET_EVENTS = Object.freeze({
+  CONNECTION: "connection",
+  DISCONNECT: "disconnect",
+  ROOM_JOIN: "room:join",
+  ROOM_LEAVE: "room:leave",
+  ROOM_STATE: "room:state",
+  PLAYER_READY: "player:ready",
+  HOST_SETTINGS: "host:settings",
+  HOST_START: "host:start",
+  HOST_TRANSFER: "host:transfer",
+  RACE_INPUT: "race:input",
+  RACE_SNAPSHOT: "race:snapshot",
+  SESSION_RESUME: "session:resume",
+  ERROR: "error",
+});

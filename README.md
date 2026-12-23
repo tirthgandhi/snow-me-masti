@@ -23,6 +23,8 @@ Create your own racing room, invite your friends, customize your character and s
 
 The game supports up to **10 players in a single room**, providing a fun and competitive multiplayer experience.
 
+> **Development status:** The repository includes the architecture, project foundation, Atlas database models/services, and a responsive UI preview for the player experience. Account, room, lobby, leaderboard, and race API endpoints and the authoritative multiplayer game loop are not connected yet. Sample player/room/race data is isolated in the frontend demo data module and is never presented as live data unless preview mode is explicitly enabled. See [ARCHITECTURE.md](./ARCHITECTURE.md) and [database documentation](./docs/DATABASE.md).
+
 ## 🎮 Key Features
 
 - 👥 **Multiplayer Racing:** Play with up to 10 players in a room.
@@ -62,20 +64,9 @@ Experience different weather conditions:
 - 🌅 Sunset
 - 🌙 Night
 
-## 🕹️ Game Controls
+## 🕹️ UI Preview Controls
 
-| Key | Action |
-|---|---|
-| W | Accelerate |
-| S | Brake |
-| A | Turn Left |
-| D | Turn Right |
-| SPACE | Jump |
-| SHIFT | Drift / Boost |
-| C | Change Camera |
-| R | Reset Position |
-| E | Emote |
-| ESC | Pause |
+With `VITE_DEMO_MODE=true`, the gameplay screen provides a local visual preview: `A`/`D` or arrow keys steer, and `W` tucks. These controls do not run the production physics or multiplayer simulation.
 
 ## 🛠️ Technology Stack
 
@@ -84,9 +75,12 @@ Experience different weather conditions:
 - Vite
 - JavaScript
 - Tailwind CSS
+- React Router
+- Axios
 - Framer Motion
 - Zustand
 - Lucide React
+- Socket.IO Client
 
 ### 3D Game Development
 - Three.js
@@ -100,6 +94,9 @@ Experience different weather conditions:
 - Express.js
 - REST APIs
 - Socket.IO
+- Mongoose
+- Zod
+- Helmet, CORS, Express Rate Limit
 
 ### Database
 - MongoDB Atlas
@@ -118,39 +115,27 @@ Experience different weather conditions:
 
 ```text
 snow-me-masti/
-│
 ├── frontend/
-│   ├── public/
-│   │   ├── models/
-│   │   ├── textures/
-│   │   ├── sounds/
-│   │   └── icons/
-│   │
 │   └── src/
-│       ├── components/
-│       ├── pages/
-│       ├── game/
-│       ├── socket/
-│       ├── store/
-│       ├── hooks/
-│       └── services/
-│
+│       ├── app/ pages/ routes/ layouts/
+│       ├── components/ assets/ constants/
+│       ├── services/ socket/ stores/ hooks/
+│       └── game/
+│           ├── scenes/ characters/ sleds/ physics/
+│           ├── routes/ weather/ camera/ animations/
+│           └── effects/ HUD/ audio/
 ├── backend/
 │   └── src/
-│       ├── config/
-│       ├── models/
-│       ├── controllers/
-│       ├── routes/
-│       ├── middleware/
-│       ├── services/
-│       └── sockets/
-│
+│       ├── config/ models/ controllers/ routes/
+│       ├── middleware/ services/ sockets/ validators/
+│       └── utils/ constants/ game/
 ├── shared/
-│   ├── constants/
-│   ├── events/
-│   └── gameConfig/
-│
-├── .env.example
+│   └── src/
+│       └── constants/ events/ game-config/ validation/
+├── docs/
+├── ARCHITECTURE.md
+├── package.json
+├── package-lock.json
 ├── .gitignore
 └── README.md
 ```
@@ -159,72 +144,62 @@ snow-me-masti/
 
 ### Prerequisites
 
-Make sure you have installed:
+- Node.js 22.12+, 24.x, or 26+ and npm.
+- A MongoDB Atlas URI for database-backed readiness and future persistence.
 
-- Node.js
-- npm
-- Git
-- MongoDB Atlas account
+### 1. Install workspace dependencies
 
-### 1. Clone the Repository
+Run from the repository root:
 
-```bash
-git clone https://github.com/YOUR-USERNAME/snow-me-masti.git
-```
-
-### 2. Navigate to Project
-
-```bash
-cd snow-me-masti
-```
-
-### 3. Install Frontend Dependencies
-
-```bash
-cd frontend
+```powershell
 npm install
 ```
 
-### 4. Install Backend Dependencies
+### 2. Configure local environment
 
-Open another terminal:
+Copy the examples to local environment files (PowerShell):
 
-```bash
-cd backend
-npm install
+```powershell
+Copy-Item frontend\.env.example frontend\.env
+Copy-Item backend\.env.example backend\.env
 ```
 
-### 5. Configure Environment Variables
+To preview the UI flows with clearly labelled sample data, set `VITE_DEMO_MODE=true` in `frontend\.env`. Keep it `false` to use the API integration states; currently only the health endpoint is implemented for the application API.
 
-Create a `.env` file inside the backend folder.
+Set `JWT_SECRET` in `backend\.env` to a randomly generated secret of at least 32 characters. For example:
 
-```env
-PORT=5000
-MONGODB_URI=your_mongodb_atlas_connection_string
-JWT_SECRET=your_secret_key
-CLIENT_URL=http://localhost:5173
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-**Important:** Never upload your actual `.env` file or database credentials to GitHub.
+Set `MONGODB_URI` to your MongoDB Atlas connection URI. Leaving it blank allows the API process to start, but `/api/health` will report `503` and a degraded database status. Do not commit `.env` files or credentials.
 
-### 6. Start the Backend
+### 3. Start frontend and backend
 
-```bash
+From the repository root:
+
+```powershell
 npm run dev
 ```
 
-### 7. Start the Frontend
+The frontend is served at `http://localhost:5173`; the API listens on `http://localhost:5000`. To start one service, use `npm run dev:frontend` or `npm run dev:backend`.
 
-```bash
-npm run dev
+### 4. Verify
+
+```powershell
+npm run lint
+npm test
+npm run build
 ```
 
-Open the local frontend URL displayed in your terminal.
+Visit `http://localhost:5000/api/health`. It returns `200` only when MongoDB is connected; when MongoDB is unconfigured or disconnected, it returns `503` with the actual database status.
 
 ## 🗺️ Development Roadmap
 
-- [ ] Project setup and configuration
-- [ ] MongoDB Atlas integration
+- [x] Project structure and initial configuration scaffolding
+- [x] MongoDB Atlas connection, models, indexes, and database services
+- [x] Responsive UI page layouts and reusable components
+- [ ] Connect frontend screens to feature APIs
 - [ ] User registration and login
 - [ ] Player dashboard
 - [ ] Create and join racing rooms
