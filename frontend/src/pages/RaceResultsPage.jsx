@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { ArrowRight, Crown, Gauge, Home, Medal, RefreshCw, Snowflake, Trophy } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../services/api.js";
-import { DEMO_MODE } from "../data/game-data.js";
+import { DEMO_MODE, demoHistory, routes } from "../data/game-data.js";
+import PlayerAvatar from "../components/PlayerAvatar.jsx";
 import { Badge, Button, EmptyState } from "../components/ui.jsx";
 
 const demoResults = [
@@ -16,6 +17,8 @@ export default function RaceResultsPage() {
   const { raceId = "r-401" } = useParams();
   const [results, setResults] = useState(DEMO_MODE ? demoResults : []);
   const [error, setError] = useState("");
+  const demoRace = demoHistory.find((race) => race.id === raceId) || demoHistory[0];
+  const resultRoute = routes.find((route) => route.name === demoRace?.route) || routes[0];
   useEffect(() => {
     if (DEMO_MODE) return undefined;
     let active = true;
@@ -43,7 +46,7 @@ export default function RaceResultsPage() {
             <div className="results-title">
               <span className="results-snowflake"><Snowflake size={19} /> THE FINISH LINE</span>
               <h1>That was a <span>good run.</span></h1>
-              <p>{DEMO_MODE ? "Demo route · Frozen Canyon · 4 riders" : "Official race results"}</p>
+              <p>{DEMO_MODE ? `Demo route · ${resultRoute.name} · 4 riders` : "Official race results"}</p>
             </div>
             <section className="winner-podium">
               <div className="winner-laurel"><Trophy size={34} /></div>
@@ -54,11 +57,11 @@ export default function RaceResultsPage() {
               <div className="winner-stats"><span><Gauge size={16} /> {winner.time}</span><span><Medal size={16} /> +{winner.xp} XP</span></div>
             </section>
             <section className="results-standings">
-              <div className="results-table-heading"><div><p className="eyebrow">FINAL STANDINGS</p><h2>Every rider. Every finish.</h2></div><span>FROZEN CANYON · HARD</span></div>
+              <div className="results-table-heading"><div><p className="eyebrow">FINAL STANDINGS</p><h2>Every rider. Every finish.</h2></div><span>{resultRoute.name.toUpperCase()} · {resultRoute.difficulty.toUpperCase()}</span></div>
               {results.map((result, index) => (
                 <div className={`results-row ${result.name === "FrostRider" ? "results-row-you" : ""}`} key={result.playerId || result.name}>
                   <b className={`results-rank ${index === 0 ? "results-rank-winner" : ""}`}>{String(result.position).padStart(2, "0")}</b>
-                  <span className={`player-avatar avatar-${index % 4}`}>{result.initials || result.username?.slice(0, 2).toUpperCase()}</span>
+                  <PlayerAvatar initials={result.initials || result.username?.slice(0, 2).toUpperCase()} className={`avatar-${index % 4}`} label={`${result.name || result.username} avatar`} />
                   <span className="results-rider-name">{result.name || result.username}{result.name === "FrostRider" && <small>YOU</small>}</span>
                   <span className="results-finish-time">{result.time || result.finishTime}</span>
                   <span className="results-earned">+{result.xp ?? result.rewards?.xp ?? 0} XP</span>

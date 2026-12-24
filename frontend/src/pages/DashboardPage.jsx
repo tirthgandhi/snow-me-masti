@@ -3,6 +3,7 @@ import { Activity, ArrowRight, Clock3, Crown, Plus, Trophy, Users, Zap } from "l
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../services/api.js";
 import { DEMO_MODE, demoHistory, demoLeaderboard, demoPlayer, demoRooms } from "../data/game-data.js";
+import PlayerAvatar from "../components/PlayerAvatar.jsx";
 import RoomCard from "../components/RoomCard.jsx";
 import { Badge, Button, GlassCard } from "../components/ui.jsx";
 
@@ -98,7 +99,7 @@ export default function DashboardPage() {
             {DEMO_MODE ? demoLeaderboard.slice(0, 4).map((rider) => (
               <div className="leader-mini-row" key={rider.rank}>
                 <span className={`leader-mini-rank ${rider.rank < 4 ? `leader-rank-${rider.rank}` : ""}`}>{String(rider.rank).padStart(2, "0")}</span>
-                <span className={`player-avatar avatar-${rider.rank % 4}`}>{rider.initials}</span>
+                <PlayerAvatar initials={rider.initials} className={`avatar-${rider.rank % 4}`} label={`${rider.name} avatar`} />
                 <span className="leader-mini-name">{rider.name}<small>Level {rider.level}</small></span>
                 <b>{rider.wins}<small> wins</small></b>
               </div>

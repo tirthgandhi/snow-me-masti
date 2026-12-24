@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowLeft, Check, Palette, RotateCcw, Save, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import PreviewScene from "../game/PreviewScene.jsx";
+import { CharacterCard, SledCard } from "../components/CosmeticCard.jsx";
 import { api } from "../services/api.js";
 import { characters, DEMO_MODE, sleds } from "../data/game-data.js";
 import { useToast } from "../hooks/useToast.js";
@@ -74,19 +75,8 @@ export default function CustomizationPage({ kind = "character" }) {
             <div className={`option-card-grid ${isCharacter ? "" : "option-card-grid-sled"}`}>
               {(isCharacter ? characters : sleds).map((item, index) => {
                 const selected = isCharacter ? customization.character === item.id : customization.sled === item.id;
-                return (
-                  <button
-                    className={`cosmetic-option ${selected ? "cosmetic-option-selected" : ""}`}
-                    key={item.id}
-                    onClick={() => setCustomization(isCharacter ? { character: item.id, color: item.color } : { sled: item.id, color: item.color })}
-                  >
-                    <span className={`cosmetic-option-art cosmetic-art-${index % 6}`} style={{ "--item-color": item.color }}>
-                      {isCharacter ? <span className="tiny-rider"><i /><b /></span> : <span className="tiny-sled"><i /></span>}
-                    </span>
-                    <span className="cosmetic-option-label"><b>{item.name}</b><small>{item.detail}</small></span>
-                    <span className="cosmetic-check">{selected && <Check size={13} />}</span>
-                  </button>
-                );
+                const Card = isCharacter ? CharacterCard : SledCard;
+                return <Card key={item.id} item={item} index={index} selected={selected} onSelect={(selectedItem) => setCustomization(isCharacter ? { character: selectedItem.id, color: selectedItem.color } : { sled: selectedItem.id, color: selectedItem.color })} />;
               })}
             </div>
           </GlassCard>

@@ -40,9 +40,9 @@ export default function ProfilePage() {
             <div className="profile-avatar-large">{DEMO_MODE ? demoPlayer.avatar : "?"}<span className="profile-level-badge"><Crown size={13} /> {DEMO_MODE ? demoPlayer.level : "—"}</span></div>
             <Badge tone="green"><BadgeCheck size={13} /> ACTIVE RIDER</Badge>
             <h2>{DEMO_MODE ? demoPlayer.username : "Your rider"}</h2>
-            <p>Mountain regular · Slopes since 2026</p>
+            <p>{DEMO_MODE ? "Mountain regular · Preview rider" : "Player profile"}</p>
             <div className="profile-details">
-              <span><CalendarDays size={15} /> Joined this season</span>
+              <span><CalendarDays size={15} /> {DEMO_MODE ? "Joined this season" : "Join date unavailable"}</span>
               <span><Snowflake size={15} /> Favorite route: {DEMO_MODE ? "Frozen Canyon" : "Not set"}</span>
               <span><Shield size={15} /> {customization.character.replace(/^./, (letter) => letter.toUpperCase())} loadout</span>
             </div>

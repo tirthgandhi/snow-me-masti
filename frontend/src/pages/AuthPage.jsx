@@ -104,7 +104,7 @@ export default function AuthPage({ mode = "login" }) {
             <h1>{mode === "login" ? "Welcome back." : mode === "register" ? "Create your rider." : "Reset your password."}</h1>
             <p>{mode === "login" ? "Pick up where the snow left off." : mode === "register" ? "Your crew's waiting on the other side." : "We'll help you find your way back."}</p>
           </div>
-          <form className="auth-form" onSubmit={submit} noValidate>
+          <form className="auth-form" onSubmit={submit}>
             {mode === "register" && (
               <TextField label="Rider name" name="username" autoComplete="username" placeholder="e.g. frost_rider" minLength={3} maxLength={24} required value={form.username} onChange={update} />
             )}

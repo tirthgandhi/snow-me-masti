@@ -1,5 +1,6 @@
 import { Crown, ShieldCheck, UserRound } from "lucide-react";
 import { Badge } from "./ui.jsx";
+import PlayerAvatar from "./PlayerAvatar.jsx";
 
 export default function PlayerSlot({ player, index }) {
   if (!player) {
@@ -15,7 +16,7 @@ export default function PlayerSlot({ player, index }) {
   return (
     <div className={`player-slot ${player.host ? "player-slot-host" : ""}`}>
       <span className="slot-number">0{index + 1}</span>
-      <span className={`player-avatar avatar-${index % 4}`}>{player.initials}</span>
+      <PlayerAvatar initials={player.initials} className={`avatar-${index % 4}`} label={`${player.name} avatar`} />
       <div className="player-slot-info">
         <span className="player-slot-name">
           {player.name} {player.host && <Crown size={13} className="host-crown" aria-label="Host" />}

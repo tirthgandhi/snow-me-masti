@@ -19,8 +19,8 @@ function Track() {
           <meshStandardMaterial color="#f3f9ff" roughness={0.72} />
         </mesh>
       ))}
-      {[-24, -18, 18, 25].map((x, index) => (
-        <group key={x} position={[x, 0, -15 - (index % 2) * 12]}>
+      {[-10, -7.5, 7.5, 10].map((x, index) => (
+        <group key={x} position={[x, 0, -14 - (index % 2) * 10]}>
           {[0, 1, 2].map((row) => (
             <mesh key={row} position={[(row % 2) * 2, 2.2 + row * 0.15, -row * 12]} castShadow>
               <coneGeometry args={[2.5, 6 + row, 7]} />

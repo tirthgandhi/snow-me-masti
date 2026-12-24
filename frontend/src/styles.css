@@ -179,7 +179,7 @@ button {
 .hero-copy { max-width: 650px; position: relative; z-index: 2; }
 .season-badge { min-height: 29px; padding: 0 11px; background: rgba(85, 199, 247, .1); border-color: rgba(167, 232, 255, .2); color: #b7eaff; }
 .season-badge .pulse-dot { width: 5px; height: 5px; background: var(--ice); box-shadow: 0 0 9px var(--ice); }
-.hero-copy h1 { margin: 25px 0 20px; font-size: clamp(46px, 5.4vw, 75px); line-height: .96; letter-spacing: -.075em; font-weight: 900; }
+.hero-copy h1 { margin: 25px 0 20px; font-size: clamp(46px, 5vw, 75px); line-height: .96; letter-spacing: -.075em; font-weight: 900; }
 .hero-copy h1 span { color: var(--ice-light); }
 .hero-description { max-width: 445px; margin: 0; color: rgba(225, 239, 250, .74); font-size: 15px; line-height: 1.85; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 11px; margin-top: 30px; }
@@ -712,13 +712,15 @@ button {
 }
 
 @media (max-width: 560px) {
+  .landing-backdrop { background: linear-gradient(90deg, rgba(5, 16, 29, .9) 0%, rgba(5, 16, 29, .78) 56%, rgba(5, 16, 29, .28) 100%), linear-gradient(0deg, #08182b 0%, transparent 34%), url("/mountain-hero.svg") center 48% / cover no-repeat; }
   .brand-wordmark { font-size: 10px; }.brand-mark { width: 31px; height: 31px; }
   .hero-grid { width: calc(100% - 36px); min-height: 760px; padding-top: 128px; }
   .hero-copy h1 { margin-top: 21px; font-size: clamp(40px, 11vw, 60px); }
   .hero-description { max-width: 330px; font-size: 12px; }
   .hero-actions { gap: 8px; }.hero-actions .button { min-height: 46px; padding: 0 13px; font-size: 10px; }
   .hero-proof { gap: 8px; margin-top: 27px; }.hero-proof small { font-size: 8px; }.proof-divider { margin: 0 2px; }.proof-weather { font-size: 8px; }
-  .hero-visual { top: 22%; left: 0; right: -55%; opacity: .48; }
+  .hero-visual { top: 23%; left: 34%; right: -72%; opacity: .48; }
+  .hero-preview-stage { inset: 42%  -5% 2% -48%; }
   .hero-run-card { right: 4%; bottom: 18%; min-width: 205px; transform: scale(.9); transform-origin: right center; }
   .hero-run-stat { bottom: 23%; }.hero-run-stat strong { font-size: 29px; }
   .scroll-cue { bottom: 19px; font-size: 7px; }.hero-bottom-note { bottom: 20px; }

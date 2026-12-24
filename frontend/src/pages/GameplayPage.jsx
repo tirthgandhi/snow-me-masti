@@ -3,6 +3,7 @@ import { ArrowLeft, Keyboard, Snowflake } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import RaceScene from "../game/RaceScene.jsx";
 import GameHUD from "../components/GameHUD.jsx";
+import Minimap from "../components/Minimap.jsx";
 import { DEMO_MODE, routes } from "../data/game-data.js";
 
 function formatTime(seconds) {
@@ -44,7 +45,7 @@ export default function GameplayPage() {
     };
   }, []);
 
-  const speed = DEMO_MODE ? Math.round((tucking ? 79 : 53) + Math.abs(steer) * 3 + Math.sin(seconds * 2) * 5) : 0;
+  const speed = DEMO_MODE ? Math.round((tucking ? 79 : 53) + Math.abs(steer) * 3 + Math.sin(seconds * 2) * 5) : "—";
   return (
     <main className="game-page">
       <div className="game-world"><RaceScene steer={steer} /></div>
@@ -64,14 +65,7 @@ export default function GameplayPage() {
               <div className={name === "you" ? "game-rank-row game-rank-self" : "game-rank-row"} key={rank}><b>{rank}</b><i>{initials}</i><span>{name}</span></div>
             ))}
           </div>
-          <div className="game-minimap" aria-label="Route minimap">
-            <div className="minimap-label">PINE FOREST <span>03 / 05</span></div>
-            <svg viewBox="0 0 140 90" role="img" aria-label="Simplified route map">
-              <path d="M18 73 C30 65 33 44 55 48 S75 73 89 57 S93 30 121 20" fill="none" stroke="#31536d" strokeWidth="13" strokeLinecap="round" />
-              <path d="M18 73 C30 65 33 44 55 48 S75 73 89 57 S93 30 121 20" fill="none" stroke="#a7e8ff" strokeWidth="2" strokeDasharray="4 5" strokeLinecap="round" />
-              <circle cx="18" cy="73" r="5" fill="#fff" /><circle cx="89" cy="57" r="4" fill="#55c7f7" /><circle cx="121" cy="20" r="5" fill="#fb756c" />
-            </svg>
-          </div>
+          <Minimap routeName={route.name} completed={3} total={5} />
         </>
       ) : (
         <>
