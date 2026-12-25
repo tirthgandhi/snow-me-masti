@@ -22,7 +22,7 @@ export default [
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "module",
-      globals: globals.browser,
+      globals: { ...globals.browser, __SOCKET_SERVER_URL__: "readonly" },
       parserOptions: {
         ecmaFeatures: { jsx: true },
       },

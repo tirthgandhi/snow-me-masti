@@ -1,8 +1,1 @@
-export {
-  GAME_CONSTANTS,
-  PLAYER_CONFIG,
-  ROOM_CONFIG,
-  ROUTE_CONFIG,
-  SURFACE_CONFIG,
-  WEATHER_CONFIG,
-} from "../constants/index.js";
+export { CATEGORY_LISTS, SCATTER_CONFIG } from "../constants/index.js";

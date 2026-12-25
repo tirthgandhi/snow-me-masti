@@ -4,42 +4,28 @@ import { MemoryRouter } from "react-router-dom";
 import App from "./App.jsx";
 
 describe("application routes", () => {
-  it("renders the initial home page", () => {
+  it("renders the single landing page with Create Room and Join Room options", () => {
     const markup = renderToStaticMarkup(
       <MemoryRouter initialEntries={["/"]}>
         <App />
       </MemoryRouter>,
     );
 
-    expect(markup).toContain("RIDE THE SNOW.");
-    expect(markup).toContain("RULE THE RACE.");
-    expect(markup).toContain("Explore routes");
+    expect(markup).toContain("Create Room");
+    expect(markup).toContain("Join Room");
+    expect(markup).toContain("5-character");
+    expect(markup).not.toContain("Explore routes");
+    expect(markup).not.toContain("Leaderboard");
+    expect(markup).not.toContain("Dashboard");
   });
 
-  it.each([
-    ["/routes", "Find your line."],
-    ["/login", "Welcome back."],
-    ["/register", "Create your rider."],
-    ["/forgot-password", "Reset your password."],
-    ["/dashboard", "YOUR BASE CAMP"],
-    ["/profile", "Profile"],
-    ["/rooms/create", "Build your starting gate."],
-    ["/rooms/join", "Meet them"],
-    ["/rooms", "Find a room."],
-    ["/lobby/FROST7", "starting gate"],
-    ["/customize/character", "Show them your style."],
-    ["/customize/sled", "Make the sled yours."],
-    ["/leaderboard", "The leaderboard."],
-    ["/history", "Race history."],
-    ["/game/preview", "RACE SESSION NOT CONNECTED"],
-    ["/results/preview", "Race result unavailable"],
-  ])("resolves %s", (path, expectedContent) => {
+  it("pre-fills a 5-character invite code from the query string", () => {
     const markup = renderToStaticMarkup(
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={["/?code=k7p2a"]}>
         <App />
       </MemoryRouter>,
     );
 
-    expect(markup).toContain(expectedContent);
+    expect(markup).toContain('value="K7P2A"');
   });
 });

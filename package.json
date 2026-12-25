@@ -1,7 +1,7 @@
 {
   "name": "snow-me-masti",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "workspaces": [
     "frontend",
@@ -9,7 +9,7 @@
     "shared"
   ],
   "scripts": {
-    "dev": "concurrently -k -n backend,frontend \"npm run dev --workspace=@snow-me-masti/backend\" \"npm run dev --workspace=@snow-me-masti/frontend\"",
+    "dev": "node scripts/dev.mjs",
     "dev:frontend": "npm run dev --workspace frontend",
     "dev:backend": "npm run dev --workspace backend",
     "build": "npm run build --workspace frontend && npm run build --workspace backend",
