@@ -14,6 +14,16 @@ import {
   terrainHeightAt,
   TAU,
 } from "./builders.js";
+import {
+  pbrMaterial,
+  snowTerrainMaterial,
+  snowTrackMaterial,
+  createIceMaterial,
+  crystalMaterial,
+  glowSpriteMaterial,
+  glowPointsMaterial,
+  tickShaderTime,
+} from "./materials.js";
 
 // ---------- shared geometries / textures (created lazily, reused by preset) ----------
 
@@ -64,6 +74,13 @@ function useDispose(resource) {
   useEffect(() => () => resource?.dispose?.(), [resource]);
 }
 
+/** Additive halo sprite reused from the shared glow material cache. */
+function GlowSprite({ color, opacity = 0.6, size = 20, position = [0, 0, 0] }) {
+  return (
+    <sprite position={position} scale={[size, size, 1]} material={glowSpriteMaterial(color, opacity)} />
+  );
+}
+
 // ---------- terrain, ribbon and lake ----------
 
 function Terrain({ map, geometry, quality }) {
@@ -72,50 +89,47 @@ function Terrain({ map, geometry, quality }) {
     [map, geometry, quality.terrainSegments],
   );
   useDispose(terrainGeometry);
-  return (
-    <mesh geometry={terrainGeometry} receiveShadow>
-      <meshStandardMaterial vertexColors roughness={0.96} metalness={0} />
-    </mesh>
-  );
+  return <mesh geometry={terrainGeometry} material={snowTerrainMaterial()} receiveShadow />;
 }
 
 function TrackRibbon({ map, geometry }) {
   const ribbon = useMemo(() => buildTrackGeometry(map, geometry), [map, geometry]);
   useDispose(ribbon);
-  return (
-    <mesh geometry={ribbon} receiveShadow>
-      <meshStandardMaterial vertexColors roughness={0.58} metalness={0.04} side={THREE.DoubleSide} />
-    </mesh>
-  );
+  return <mesh geometry={ribbon} material={snowTrackMaterial()} receiveShadow />;
 }
 
 function LakePlane({ map }) {
-  const y = lakePlaneY();
-  if (map.envType !== "lake") return null;
+  const isLake = map.envType === "lake";
+  const material = useMemo(
+    () => (isLake
+      ? createIceMaterial({
+        sky: map.sky,
+        weather: map.weather,
+        fogDensity: map.weather?.fogDensity || 0.00055,
+        frosted: false,
+        deep: "#0a3f68",
+        shallow: "#7fd3f7",
+      })
+      : null),
+    [isLake, map],
+  );
+  useDispose(material);
+  if (!isLake) return null;
+  const patches = [
+    [-620, -240, 260, 110, "#d9f5ff"],
+    [420, 310, 340, 140, "#bdeaff"],
+    [140, -520, 220, 90, "#d9f5ff"],
+    [-260, 540, 300, 120, "#a9def7"],
+  ];
   return (
-    <group position={[0, y, 0]}>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+    <group position={[0, lakePlaneY(), 0]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} material={material}>
         <planeGeometry args={[4200, 4200, 1, 1]} />
-        <meshStandardMaterial
-          color="#6fcdf5"
-          roughness={0.14}
-          metalness={0.55}
-          transparent
-          opacity={0.78}
-          emissive="#1c6ea8"
-          emissiveIntensity={0.28}
-        />
       </mesh>
-      {/* Bright ice patches drifting under the surface to break up the mirror. */}
-      {[
-        [-620, -240, 260, 110],
-        [420, 310, 340, 140],
-        [140, -520, 220, 90],
-        [-260, 540, 300, 120],
-      ].map(([x, z, w, d], index) => (
-        <mesh key={index} position={[x, 0.3, z]} rotation={[-Math.PI / 2, 0, index * 0.7]} receiveShadow>
-          <circleGeometry args={[Math.max(w, d) * 0.5, 18]} />
-          <meshStandardMaterial color="#d9f5ff" roughness={0.08} metalness={0.2} transparent opacity={0.42} />
+      {patches.map(([x, z, w, d, tint], index) => (
+        <mesh key={index} position={[x, 0.3, z]} rotation={[-Math.PI / 2, 0, index * 0.7]}>
+          <circleGeometry args={[Math.max(w, d) * 0.5, 20]} />
+          <meshBasicMaterial color={tint} transparent opacity={0.16} depthWrite={false} />
         </mesh>
       ))}
     </group>
@@ -125,23 +139,27 @@ function LakePlane({ map }) {
 // ---------- obstacle props ----------
 
 function PineProp({ obstacle, map, shadows }) {
+  const bark = pbrMaterial("bark");
+  const needles = pbrMaterial("pine", {
+    color: new THREE.Color(map.theme.tree).lerp(new THREE.Color("#ffffff"), 0.35).getStyle(),
+    flatShading: true,
+    repeatX: 2,
+    repeatY: 2,
+  });
+  const cap = pbrMaterial("roofSnow", { flatShading: true, repeatX: 2, repeatY: 2 });
   return (
     <group position={[obstacle.x, obstacle.y + 0.2, obstacle.z]} rotation={[0, obstacle.offset * 0.37, 0]} scale={obstacle.radius / 21}>
-      <mesh position={[0, 5, 0]}>
+      <mesh position={[0, 5, 0]} material={bark}>
         <cylinderGeometry args={[2.2, 2.9, 10, 7]} />
-        <meshStandardMaterial color="#5b3a22" roughness={0.9} />
       </mesh>
-      <mesh position={[0, 15, 0]} castShadow={shadows}>
+      <mesh position={[0, 15, 0]} castShadow={shadows} material={needles}>
         <coneGeometry args={[11.5, 18, 8]} />
-        <meshStandardMaterial color={map.theme.tree} roughness={0.85} flatShading />
       </mesh>
-      <mesh position={[0, 25, 0]} castShadow={shadows}>
+      <mesh position={[0, 25, 0]} castShadow={shadows} material={needles}>
         <coneGeometry args={[8.4, 15, 8]} />
-        <meshStandardMaterial color={map.theme.tree} roughness={0.85} flatShading />
       </mesh>
-      <mesh position={[0, 33.5, 0]} castShadow={shadows}>
+      <mesh position={[0, 33.5, 0]} castShadow={shadows} material={cap}>
         <coneGeometry args={[5.6, 12, 8]} />
-        <meshStandardMaterial color="#eef7ff" roughness={0.8} flatShading />
       </mesh>
     </group>
   );
@@ -149,15 +167,18 @@ function PineProp({ obstacle, map, shadows }) {
 
 function RockProp({ obstacle, map, shadows }) {
   const radius = obstacle.radius;
+  const rock = pbrMaterial("rock", {
+    color: map.envType === "cave" ? "#b3c4e2" : "#d5e0f0",
+    flatShading: true,
+  });
+  const snow = pbrMaterial("snow", { color: "#f4faff", flatShading: true });
   return (
     <group position={[obstacle.x, obstacle.y + radius * 0.62, obstacle.z]} rotation={[0.3, obstacle.offset, 0.15]}>
-      <mesh castShadow={shadows} receiveShadow={shadows}>
+      <mesh castShadow={shadows} receiveShadow={shadows} material={rock}>
         <dodecahedronGeometry args={[radius * 0.92, 0]} />
-        <meshStandardMaterial color={map.envType === "cave" ? "#4b6488" : "#7d8ea8"} roughness={0.92} flatShading />
       </mesh>
-      <mesh position={[radius * 0.12, radius * 0.62, -radius * 0.1]} scale={[0.72, 0.36, 0.72]}>
+      <mesh position={[radius * 0.12, radius * 0.62, -radius * 0.1]} scale={[0.72, 0.36, 0.72]} material={snow}>
         <dodecahedronGeometry args={[radius * 0.92, 0]} />
-        <meshStandardMaterial color="#f4faff" roughness={0.85} flatShading />
       </mesh>
     </group>
   );
@@ -165,79 +186,91 @@ function RockProp({ obstacle, map, shadows }) {
 
 function IceProp({ obstacle, map }) {
   const radius = obstacle.radius;
+  const night = Boolean(map.weather?.night);
+  const ice = crystalMaterial({
+    color: "#a5f3fc",
+    emissive: "#22d3ee",
+    emissiveIntensity: night ? 1.5 : 0.8,
+    opacity: 0.86,
+    roughness: 0.12,
+    metalness: 0.25,
+  });
+  const small = crystalMaterial({
+    color: "#bae6fd",
+    emissive: "#38bdf8",
+    emissiveIntensity: night ? 1.3 : 0.7,
+    opacity: 0.8,
+    roughness: 0.14,
+    metalness: 0.2,
+  });
   return (
     <group position={[obstacle.x, obstacle.y + radius * 1.05, obstacle.z]}>
-      <mesh castShadow>
+      <mesh castShadow material={ice}>
         <octahedronGeometry args={[radius, 0]} />
-        <meshStandardMaterial
-          color="#a5f3fc"
-          emissive="#22d3ee"
-          emissiveIntensity={map.weather?.night ? 1.15 : 0.65}
-          roughness={0.12}
-          metalness={0.25}
-          transparent
-          opacity={0.86}
-          flatShading
-        />
       </mesh>
-      <mesh position={[radius * 0.5, -radius * 0.35, radius * 0.25]} scale={0.5}>
+      <mesh position={[radius * 0.5, -radius * 0.35, radius * 0.25]} scale={0.5} material={small}>
         <octahedronGeometry args={[radius, 0]} />
-        <meshStandardMaterial color="#bae6fd" emissive="#38bdf8" emissiveIntensity={0.7} roughness={0.14} transparent opacity={0.8} flatShading />
       </mesh>
+      <GlowSprite color="#38bdf8" opacity={night ? 0.4 : 0.22} size={radius * 5.2} position={[0, 0, 0]} />
     </group>
   );
 }
 
 function CrystalProp({ obstacle, map }) {
   const radius = obstacle.radius;
+  const cave = map.envType === "cave";
+  const main = crystalMaterial({
+    color: cave ? "#c4b5fd" : "#a5f3fc",
+    emissive: cave ? "#7c3aed" : "#38bdf8",
+    emissiveIntensity: 1.25,
+    opacity: 0.88,
+    roughness: 0.15,
+    metalness: 0.15,
+  });
+  const secondary = crystalMaterial({
+    color: "#67e8f9",
+    emissive: "#22d3ee",
+    emissiveIntensity: 1.25,
+    opacity: 0.85,
+    roughness: 0.15,
+    metalness: 0.15,
+  });
   return (
     <group position={[obstacle.x, obstacle.y + radius * 0.9, obstacle.z]}>
-      <mesh castShadow>
+      <mesh castShadow material={main}>
         <coneGeometry args={[radius * 0.6, radius * 1.9, 5]} />
-        <meshStandardMaterial
-          color={map.envType === "cave" ? "#c4b5fd" : "#a5f3fc"}
-          emissive={map.envType === "cave" ? "#7c3aed" : "#38bdf8"}
-          emissiveIntensity={1.1}
-          roughness={0.15}
-          transparent
-          opacity={0.88}
-          flatShading
-        />
       </mesh>
-      <mesh position={[radius * 0.5, -radius * 0.2, radius * 0.2]} rotation={[0.35, 0, -0.3]}>
+      <mesh position={[radius * 0.5, -radius * 0.2, radius * 0.2]} rotation={[0.35, 0, -0.3]} material={secondary}>
         <coneGeometry args={[radius * 0.38, radius * 1.25, 5]} />
-        <meshStandardMaterial color="#67e8f9" emissive="#22d3ee" emissiveIntensity={1.1} roughness={0.15} transparent opacity={0.85} flatShading />
       </mesh>
+      <GlowSprite color={cave ? "#a78bfa" : "#22d3ee"} opacity={0.34} size={radius * 5.4} position={[0, 0, 0]} />
     </group>
   );
 }
 
 function SnowmanProp({ obstacle }) {
+  const snow = pbrMaterial("snow", { color: "#f6fbff" });
+  const nose = pbrMaterial("wood", { color: "#fb923c" });
+  const coal = pbrMaterial("rock", { color: "#101827" });
   return (
     <group position={[obstacle.x, obstacle.y, obstacle.z]} rotation={[0, obstacle.offset * 0.2, 0]} scale={obstacle.radius / 21}>
-      <mesh position={[0, 8, 0]} castShadow>
-        <sphereGeometry args={[8, 14, 10]} />
-        <meshStandardMaterial color="#f6fbff" roughness={0.85} />
+      <mesh position={[0, 8, 0]} castShadow material={snow}>
+        <sphereGeometry args={[8, 16, 12]} />
       </mesh>
-      <mesh position={[0, 20, 0]} castShadow>
-        <sphereGeometry args={[6, 14, 10]} />
-        <meshStandardMaterial color="#f6fbff" roughness={0.85} />
+      <mesh position={[0, 20, 0]} castShadow material={snow}>
+        <sphereGeometry args={[6, 16, 12]} />
       </mesh>
-      <mesh position={[0, 29.4, 0]} castShadow>
-        <sphereGeometry args={[4.4, 14, 10]} />
-        <meshStandardMaterial color="#f6fbff" roughness={0.85} />
+      <mesh position={[0, 29.4, 0]} castShadow material={snow}>
+        <sphereGeometry args={[4.4, 16, 12]} />
       </mesh>
-      <mesh position={[4.2, 29.2, 0]} rotation={[0, 0, -Math.PI / 2]}>
+      <mesh position={[4.2, 29.2, 0]} rotation={[0, 0, -Math.PI / 2]} material={nose}>
         <coneGeometry args={[1.1, 4.2, 6]} />
-        <meshStandardMaterial color="#fb923c" roughness={0.5} />
       </mesh>
-      <mesh position={[0, 34.4, 0]}>
+      <mesh position={[0, 34.4, 0]} material={coal}>
         <cylinderGeometry args={[3, 3, 4.6, 10]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.6} />
       </mesh>
-      <mesh position={[0, 32, 0]} rotation={[Math.PI / 2, 0, 0]}>
+      <mesh position={[0, 32, 0]} rotation={[Math.PI / 2, 0, 0]} material={coal}>
         <cylinderGeometry args={[5.4, 5.4, 0.8, 12]} />
-        <meshStandardMaterial color="#0f172a" roughness={0.6} />
       </mesh>
     </group>
   );
@@ -251,7 +284,7 @@ function Obstacles({ map, geometry, quality }) {
         if (obstacle.kind === "pine") return <PineProp key={obstacle.id} obstacle={obstacle} map={map} shadows={shadows} />;
         if (obstacle.kind === "ice") return <IceProp key={obstacle.id} obstacle={obstacle} map={map} />;
         if (obstacle.kind === "crystal") return <CrystalProp key={obstacle.id} obstacle={obstacle} map={map} />;
-        if (obstacle.kind === "snowman") return <SnowmanProp key={obstacle.id} obstacle={obstacle} />;
+        if (obstacle.kind === "snowman") return <SnowmanProp key={obstacle.id} obstacle={obstacle} map={map} />;
         return <RockProp key={obstacle.id} obstacle={obstacle} map={map} shadows={shadows} />;
       })}
     </group>
@@ -297,29 +330,35 @@ function BoostPad({ pad, index }) {
         <circleGeometry args={[pad.radius * 0.82, 24]} />
         <meshBasicMaterial color="#facc15" transparent opacity={0.4} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
       </mesh>
+      <GlowSprite color="#fde047" opacity={0.13} size={pad.radius * 1.7} position={[0, 4, 0]} />
     </group>
   );
 }
 
 function Ramps({ geometry }) {
   const wedge = wedgeGeometry();
+  const snow = pbrMaterial("snow", { color: "#dbeafe", flatShading: true, repeatX: 2, repeatY: 2 });
+  const glaze = crystalMaterial({
+    color: "#7dd3fc",
+    emissive: "#0ea5e9",
+    emissiveIntensity: 0.55,
+    opacity: 0.42,
+    roughness: 0.3,
+    metalness: 0.15,
+  });
   return (
     <group>
       {geometry.ramps.map((ramp) => (
         <group key={ramp.id} position={[ramp.x, ramp.y + 0.4, ramp.z]} rotation={[0, -ramp.heading + Math.PI, 0]}>
-          <mesh geometry={wedge} castShadow receiveShadow>
-            <meshStandardMaterial color="#dbeafe" roughness={0.38} metalness={0.08} flatShading />
-          </mesh>
-          <mesh geometry={wedge} scale={[0.94, 1.03, 0.86]} position={[0, 0.05, 0]}>
-            <meshStandardMaterial color="#38bdf8" emissive="#0ea5e9" emissiveIntensity={0.45} roughness={0.3} flatShading transparent opacity={0.5} />
-          </mesh>
+          <mesh geometry={wedge} castShadow receiveShadow material={snow} />
+          <mesh geometry={wedge} scale={[0.94, 1.03, 0.86]} position={[0, 0.05, 0]} material={glaze} />
         </group>
       ))}
     </group>
   );
 }
 
-function GateArch({ geometry, s, type }) {
+function GateArch({ geometry, s, type, map }) {
   const point = useMemo(() => geometry.pointAt(s, 0), [geometry, s]);
   const halfWidth = geometry.halfWidth + 9;
   // Arches must clear the chase camera (about 46 above the snow, plus bob and
@@ -329,6 +368,21 @@ function GateArch({ geometry, s, type }) {
   const isFinish = type === "finish";
   const accent = isStart ? "#f8fafc" : isFinish ? "#fde047" : type === "lap" ? "#fde047" : "#67e8f9";
   const bannerW = halfWidth * 2 + 8;
+  const night = Boolean(map?.weather?.night);
+  const postMat = pbrMaterial("metal", {
+    color: isStart ? "#eef3fa" : "#3a4a63",
+    roughness: 0.9,
+    metalness: 1,
+    repeatX: 1,
+    repeatY: 2,
+  });
+  const beamMat = pbrMaterial("metal", {
+    color: isStart ? "#1a2436" : "#16304f",
+    roughness: 0.9,
+    metalness: 1,
+    repeatX: 2,
+    repeatY: 1,
+  });
   const textures = useMemo(() => {
     if (!isStart && !isFinish) return null;
     const source = checkerTexture();
@@ -348,20 +402,19 @@ function GateArch({ geometry, s, type }) {
     <group position={[point.x, point.y + 0.2, point.z]} rotation={[0, -point.heading, 0]}>
       {[-1, 1].map((side) => (
         <group key={side} position={[0, 0, side * halfWidth]}>
-          <mesh position={[0, postHeight / 2, 0]} castShadow>
+          <mesh position={[0, postHeight / 2, 0]} castShadow material={postMat}>
             <boxGeometry args={[4.6, postHeight, 4.6]} />
-            <meshStandardMaterial color={isStart ? "#e2e8f0" : "#1e293b"} roughness={0.5} metalness={0.3} />
           </mesh>
           <mesh position={[0, postHeight + 3, 0]}>
-            <sphereGeometry args={[3.6, 12, 10]} />
-            <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={1.5} roughness={0.2} />
+            <sphereGeometry args={[3.6, 14, 10]} />
+            <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={1.6} roughness={0.2} toneMapped={false} />
           </mesh>
+          <GlowSprite color={accent} opacity={0.5} size={22} position={[0, postHeight + 3, 0]} />
         </group>
       ))}
       {/* Top beam */}
-      <mesh position={[0, postHeight + 9, 0]} castShadow>
+      <mesh position={[0, postHeight + 9, 0]} castShadow material={beamMat}>
         <boxGeometry args={[5.5, 9, bannerW]} />
-        <meshStandardMaterial color={isStart ? "#0f172a" : "#0b1b36"} roughness={0.5} metalness={0.25} />
       </mesh>
       {isStart ? (
         <>
@@ -388,7 +441,7 @@ function GateArch({ geometry, s, type }) {
           {[-1, 1].map((side) => (
             <mesh key={side} position={[0, postHeight + 18, side * halfWidth]} rotation={[0, 0, 0]}>
               <coneGeometry args={[3.2, 9, 4]} />
-              <meshStandardMaterial color="#ff5a36" emissive="#ff5a36" emissiveIntensity={0.5} roughness={0.4} flatShading />
+              <meshStandardMaterial color="#ff5a36" emissive="#ff5a36" emissiveIntensity={0.75} roughness={0.4} flatShading />
             </mesh>
           ))}
         </>
@@ -406,7 +459,7 @@ function GateArch({ geometry, s, type }) {
           {[-1, 1].map((edge) => (
             <mesh key={edge} position={[0, postHeight + 9 + edge * 5.2, 0]} castShadow>
               <boxGeometry args={[6.8, 1.3, bannerW + 4]} />
-              <meshStandardMaterial color="#fde047" emissive="#facc15" emissiveIntensity={0.9} roughness={0.28} toneMapped={false} />
+              <meshStandardMaterial color="#fde047" emissive="#facc15" emissiveIntensity={1.1} roughness={0.28} toneMapped={false} />
             </mesh>
           ))}
           <mesh position={[0, 0.55, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
@@ -416,13 +469,14 @@ function GateArch({ geometry, s, type }) {
           {[-1, 1].map((side) => (
             <group key={side} position={[0, postHeight + 18, side * halfWidth]}>
               <mesh>
-                <sphereGeometry args={[4.6, 12, 10]} />
-                <meshStandardMaterial color="#fde047" emissive="#fde047" emissiveIntensity={1.7} roughness={0.2} />
+                <sphereGeometry args={[4.6, 14, 10]} />
+                <meshStandardMaterial color="#fde047" emissive="#fde047" emissiveIntensity={1.8} roughness={0.2} toneMapped={false} />
               </mesh>
               <mesh position={[0, -12, 0]}>
                 <coneGeometry args={[5.2, 15, 4]} />
-                <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={0.7} roughness={0.35} flatShading />
+                <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={0.85} roughness={0.35} flatShading />
               </mesh>
+              <GlowSprite color="#fde047" opacity={0.55} size={30} position={[0, 0, 0]} />
             </group>
           ))}
         </>
@@ -430,13 +484,22 @@ function GateArch({ geometry, s, type }) {
         <>
           <mesh position={[0, postHeight + 9, 0]}>
             <boxGeometry args={[5.8, 3.2, bannerW - 2]} />
-            <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={1.35} roughness={0.25} toneMapped={false} />
+            <meshStandardMaterial
+              color={accent}
+              emissive={accent}
+              emissiveIntensity={night ? 1.5 : 1.35}
+              roughness={0.25}
+              toneMapped={false}
+            />
           </mesh>
           {[-1, 1].map((side) => (
-            <mesh key={side} position={[0, postHeight - 10, side * (halfWidth - 3)]}>
-              <sphereGeometry args={[2.4, 10, 8]} />
-              <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={1.5} roughness={0.2} />
-            </mesh>
+            <group key={side} position={[0, postHeight - 10, side * (halfWidth - 3)]}>
+              <mesh>
+                <sphereGeometry args={[2.4, 12, 8]} />
+                <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={1.5} roughness={0.2} />
+              </mesh>
+              <GlowSprite color={accent} opacity={0.4} size={14} />
+            </group>
           ))}
         </>
       )}
@@ -444,61 +507,63 @@ function GateArch({ geometry, s, type }) {
   );
 }
 
-function Gates({ geometry }) {
+function Gates({ geometry, map }) {
   if (geometry.downhill) {
     const checkpoints = geometry.checkpoints || [];
     return (
       <group>
-        <GateArch geometry={geometry} s={geometry.startLineS ?? 0.06} type="start" />
+        <GateArch geometry={geometry} s={geometry.startLineS ?? 0.06} type="start" map={map} />
         {checkpoints.map((s, index) => (
-          <GateArch key={`checkpoint-${index}`} geometry={geometry} s={s} type="checkpoint" />
+          <GateArch key={`checkpoint-${index}`} geometry={geometry} s={s} type="checkpoint" map={map} />
         ))}
-        <GateArch geometry={geometry} s={geometry.finishLineS ?? 0.975} type="finish" />
+        <GateArch geometry={geometry} s={geometry.finishLineS ?? 0.975} type="finish" map={map} />
       </group>
     );
   }
   return (
     <group>
-      <GateArch geometry={geometry} s={0} type="start" />
-      <GateArch geometry={geometry} s={0.25} type="checkpoint" />
-      <GateArch geometry={geometry} s={0.5} type="lap" />
-      <GateArch geometry={geometry} s={0.75} type="checkpoint" />
+      <GateArch geometry={geometry} s={0} type="start" map={map} />
+      <GateArch geometry={geometry} s={0.25} type="checkpoint" map={map} />
+      <GateArch geometry={geometry} s={0.5} type="lap" map={map} />
+      <GateArch geometry={geometry} s={0.75} type="checkpoint" map={map} />
     </group>
   );
 }
 
 // ---------- downhill landmarks: lake, bridges, cabins, finish stadium ----------
 
-function DownhillLake({ lake }) {
+function DownhillLake({ lake, map }) {
+  const material = useMemo(
+    () => (lake
+      ? createIceMaterial({
+        sky: map.sky,
+        weather: map.weather,
+        fogDensity: map.weather?.fogDensity || 0.00062,
+        frosted: true,
+        deep: "#124f7c",
+        shallow: "#cdeeff",
+      })
+      : null),
+    [lake, map],
+  );
+  useDispose(material);
+  const patches = useMemo(() => {
+    if (!lake) return [];
+    const rng = mulberry32(hashString("frozen-valley-lake"));
+    return Array.from({ length: 9 }, () => ({
+      x: (rng() - 0.5) * lake.width * 0.72,
+      z: (rng() - 0.5) * lake.depth * 0.68,
+      rx: 50 + rng() * 110,
+      rz: 22 + rng() * 55,
+      rot: rng() * Math.PI,
+      tone: rng() > 0.5 ? "#d9f5ff" : "#7dd3fc",
+    }));
+  }, [lake]);
   if (!lake) return null;
-  const rng = mulberry32(hashString("frozen-valley-lake"));
-  const patches = Array.from({ length: 9 }, () => ({
-    x: (rng() - 0.5) * lake.width * 0.72,
-    z: (rng() - 0.5) * lake.depth * 0.68,
-    rx: 50 + rng() * 110,
-    rz: 22 + rng() * 55,
-    rot: rng() * Math.PI,
-    tone: rng() > 0.5 ? "#d9f5ff" : "#7dd3fc",
-  }));
-  const cracks = Array.from({ length: 12 }, () => ({
-    x: (rng() - 0.5) * lake.width * 0.6,
-    z: (rng() - 0.5) * lake.depth * 0.55,
-    len: 40 + rng() * 100,
-    rot: rng() * Math.PI,
-  }));
   return (
     <group position={[lake.x, lake.y, lake.z]} rotation={[0, -lake.heading, 0]}>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} material={material}>
         <planeGeometry args={[lake.width, lake.depth]} />
-        <meshStandardMaterial
-          color="#63c7f2"
-          roughness={0.1}
-          metalness={0.55}
-          transparent
-          opacity={0.86}
-          emissive="#1d6fb0"
-          emissiveIntensity={0.34}
-        />
       </mesh>
       {patches.map((patch, index) => (
         <mesh
@@ -508,13 +573,7 @@ function DownhillLake({ lake }) {
           scale={[patch.rx, patch.rz, 1]}
         >
           <circleGeometry args={[1, 22]} />
-          <meshStandardMaterial color={patch.tone} roughness={0.07} metalness={0.2} transparent opacity={0.4} />
-        </mesh>
-      ))}
-      {cracks.map((crack, index) => (
-        <mesh key={`crack-${index}`} position={[crack.x, 0.35, crack.z]} rotation={[0, crack.rot, 0]}>
-          <boxGeometry args={[crack.len, 0.12, 1.1]} />
-          <meshBasicMaterial color="#e8f8ff" transparent opacity={0.5} toneMapped={false} />
+          <meshBasicMaterial color={patch.tone} transparent opacity={0.13} depthWrite={false} />
         </mesh>
       ))}
     </group>
@@ -532,42 +591,45 @@ function WoodenBridge({ bridge }) {
     return posts;
   }, [bridge.length]);
   const halfW = bridge.width / 2;
+  const deckMat = pbrMaterial("wood", { repeatX: 4, repeatY: 1 });
+  const plankMat = pbrMaterial("wood", { color: "#f1d7b8", repeatX: 8, repeatY: 1 });
+  const railMat = pbrMaterial("wood", { color: "#f5e3cd", repeatX: 3, repeatY: 1 });
+  const postMat = pbrMaterial("wood", { color: "#c9a888", repeatX: 1, repeatY: 2 });
+  const snowMat = pbrMaterial("roofSnow", { repeatX: 4, repeatY: 1, color: "#f6fbff" });
   return (
     <group position={[bridge.x, bridge.y + 0.32, bridge.z]} rotation={[0, -bridge.heading, 0]}>
       {/* timber deck */}
-      <mesh receiveShadow castShadow>
+      <mesh receiveShadow castShadow material={deckMat}>
         <boxGeometry args={[bridge.length, 0.7, bridge.width]} />
-        <meshStandardMaterial color="#7c4a2c" roughness={0.86} />
       </mesh>
       {[-0.28, 0, 0.28].map((offset) => (
-        <mesh key={offset} position={[0, 0.4, offset * bridge.width]}>
+        <mesh key={offset} position={[0, 0.4, offset * bridge.width]} material={plankMat}>
           <boxGeometry args={[bridge.length * 0.96, 0.12, 2.2]} />
-          <meshStandardMaterial color="#a97142" roughness={0.82} />
         </mesh>
       ))}
       {[-1, 1].map((side) => (
         <group key={side} position={[0, 0, side * (halfW - 1.4)]}>
-          <mesh position={[0, 3.4, 0]} castShadow>
+          <mesh position={[0, 3.4, 0]} castShadow material={railMat}>
             <boxGeometry args={[bridge.length + 2, 1.6, 1.6]} />
-            <meshStandardMaterial color="#8a5631" roughness={0.84} />
+          </mesh>
+          {/* windblown snow resting on the handrail */}
+          <mesh position={[0, 4.35, 0]} material={snowMat}>
+            <boxGeometry args={[bridge.length + 2, 0.5, 1.9]} />
           </mesh>
           {railPosts.map((x) => (
-            <mesh key={x} position={[x, 2.1, 0]} castShadow>
+            <mesh key={x} position={[x, 2.1, 0]} castShadow material={postMat}>
               <boxGeometry args={[1.5, 5.4, 1.5]} />
-              <meshStandardMaterial color="#5f3820" roughness={0.88} />
             </mesh>
           ))}
           {railPosts.slice(0, -1).map((x) => (
-            <mesh key={`brace-${x}`} position={[x + 3.25, 2.4, 0]} rotation={[0, 0, x % 13 === 0 ? 0.55 : -0.55]}>
+            <mesh key={`brace-${x}`} position={[x + 3.25, 2.4, 0]} rotation={[0, 0, x % 13 === 0 ? 0.55 : -0.55]} material={railMat}>
               <boxGeometry args={[8.2, 0.9, 0.9]} />
-              <meshStandardMaterial color="#9b6639" roughness={0.85} />
             </mesh>
           ))}
           {/* support piers */}
           {[-0.34, 0.34].map((offset) => (
-            <mesh key={`pier-${offset}`} position={[offset * bridge.length, -16, 0]}>
+            <mesh key={`pier-${offset}`} position={[offset * bridge.length, -16, 0]} material={postMat}>
               <boxGeometry args={[3.2, 34, 3.2]} />
-              <meshStandardMaterial color="#4f301c" roughness={0.92} />
             </mesh>
           ))}
         </group>
@@ -577,62 +639,64 @@ function WoodenBridge({ bridge }) {
 }
 
 function DownhillCabin({ cabin }) {
+  const wallMat = pbrMaterial("wood", { color: "#e8c8a6", repeatX: 2, repeatY: 1 });
+  const logMat = pbrMaterial("bark", { color: "#b98f6a", repeatX: 2, repeatY: 1 });
+  const roofMat = pbrMaterial("roofSnow", { repeatX: 2, repeatY: 2 });
+  const stoneMat = pbrMaterial("rock", { color: "#d7e2f1", repeatX: 1, repeatY: 1 });
+  const doorMat = pbrMaterial("wood", { color: "#8a5d3b", repeatX: 1, repeatY: 1 });
+  const windowMat = pbrMaterial("window", {
+    useEmissive: true,
+    emissive: "#ffffff",
+    emissiveIntensity: 2.1,
+    roughness: 1,
+    metalness: 0,
+    repeatX: 1,
+    repeatY: 1,
+  });
   return (
     <group position={[cabin.x, cabin.groundY, cabin.z]} rotation={[0, -cabin.heading, 0]} scale={cabin.scale}>
-      <mesh position={[0, 7, 0]} castShadow receiveShadow>
+      <mesh position={[0, 7, 0]} castShadow receiveShadow material={wallMat}>
         <boxGeometry args={[20, 14, 15]} />
-        <meshStandardMaterial color="#6b4228" roughness={0.9} />
       </mesh>
       {/* stacked log courses */}
       {[2.2, 6.2, 10.2].map((y) => (
-        <mesh key={y} position={[0, y, 0]}>
+        <mesh key={y} position={[0, y, 0]} material={logMat}>
           <boxGeometry args={[20.6, 0.7, 15.5]} />
-          <meshStandardMaterial color="#4c2e1b" roughness={0.92} />
         </mesh>
       ))}
       {/* pitched snow-laden roof */}
-      <mesh position={[0, 17.4, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
+      <mesh position={[0, 17.4, 0]} rotation={[0, Math.PI / 4, 0]} castShadow material={logMat}>
         <coneGeometry args={[16.4, 10.5, 4]} />
-        <meshStandardMaterial color="#5a3520" roughness={0.85} flatShading />
       </mesh>
-      <mesh position={[0, 20.2, 0]} rotation={[0, Math.PI / 4, 0]}>
+      <mesh position={[0, 20.2, 0]} rotation={[0, Math.PI / 4, 0]} material={roofMat}>
         <coneGeometry args={[15.2, 7.6, 4]} />
-        <meshStandardMaterial color="#f3f9ff" roughness={0.85} flatShading />
       </mesh>
       {/* chimney */}
-      <mesh position={[6.2, 21.5, -2]} castShadow>
+      <mesh position={[6.2, 21.5, -2]} castShadow material={stoneMat}>
         <boxGeometry args={[2.4, 8, 2.4]} />
-        <meshStandardMaterial color="#6e7b8c" roughness={0.9} />
       </mesh>
-      <mesh position={[6.2, 25.8, -2]}>
+      <mesh position={[6.2, 25.8, -2]} material={roofMat}>
         <boxGeometry args={[3, 0.8, 3]} />
-        <meshStandardMaterial color="#f4faff" roughness={0.85} />
       </mesh>
       {/* door and warm lit windows */}
-      <mesh position={[-3.5, 4.7, 7.65]}>
+      <mesh position={[-3.5, 4.7, 7.65]} material={doorMat}>
         <boxGeometry args={[3.8, 8.2, 0.5]} />
-        <meshStandardMaterial color="#3e2414" roughness={0.8} />
       </mesh>
       {[
         { position: [3.6, 8.2, 7.65], rotation: [0, 0, 0] },
         { position: [-5.8, 8.2, 7.65], rotation: [0, 0, 0] },
         { position: [10.15, 8.2, 0.5], rotation: [0, Math.PI / 2, 0] },
       ].map((pane, index) => (
-        <mesh key={index} position={pane.position} rotation={pane.rotation}>
-          <planeGeometry args={[3.4, 3.4]} />
-          <meshStandardMaterial
-            color="#ffd78a"
-            emissive="#ffb347"
-            emissiveIntensity={1.7}
-            roughness={0.3}
-            toneMapped={false}
-          />
-        </mesh>
+        <group key={index} position={pane.position} rotation={pane.rotation}>
+          <mesh material={windowMat}>
+            <planeGeometry args={[3.4, 3.4]} />
+          </mesh>
+          <GlowSprite color="#ffb347" opacity={0.5} size={12} position={[0, 0, 0.5]} />
+        </group>
       ))}
       {/* snow drift along the base */}
-      <mesh position={[0, 0.6, 8.4]} scale={[1.25, 0.45, 0.7]}>
+      <mesh position={[0, 0.6, 8.4]} scale={[1.25, 0.45, 0.7]} material={roofMat}>
         <sphereGeometry args={[9, 12, 8]} />
-        <meshStandardMaterial color="#eaf4ff" roughness={0.92} />
       </mesh>
     </group>
   );
@@ -658,23 +722,25 @@ function DownhillStand({ stand }) {
     }
     return people;
   }, [stand]);
+  const baseMat = pbrMaterial("metal", { color: "#31527d", roughness: 0.85, metalness: 1, repeatX: 2, repeatY: 1 });
+  const stepMatA = pbrMaterial("metal", { color: "#3f6ea8", roughness: 0.85, metalness: 1, repeatX: 2, repeatY: 1 });
+  const stepMatB = pbrMaterial("metal", { color: "#335c91", roughness: 0.85, metalness: 1, repeatX: 2, repeatY: 1 });
+  const trimMat = pbrMaterial("metal", { color: "#9cc9ff", roughness: 0.7, metalness: 1, repeatX: 2, repeatY: 1 });
+  const roofMat = pbrMaterial("roofSnow", { repeatX: 3, repeatY: 1 });
   return (
     <group position={[stand.x, stand.y + 0.2, stand.z]} rotation={[0, -stand.heading, 0]}>
-      <mesh position={[0, 1, 0]} receiveShadow>
+      <mesh position={[0, 1, 0]} receiveShadow material={baseMat}>
         <boxGeometry args={[stand.length + 8, 1.8, stand.depth]} />
-        <meshStandardMaterial color="#10325c" roughness={0.7} metalness={0.15} />
       </mesh>
       {Array.from({ length: stand.rows }, (_, row) => {
         const z = stand.side * (1.4 + row * 3.2);
         return (
           <group key={row} position={[0, 2.4 + row * 2.4, z]}>
-            <mesh position={[0, -1.1, 0]} castShadow>
+            <mesh position={[0, -1.1, 0]} castShadow material={row % 2 === 0 ? stepMatA : stepMatB}>
               <boxGeometry args={[stand.length, 2.2, 3.1]} />
-              <meshStandardMaterial color={row % 2 === 0 ? "#1c4d8c" : "#163e73"} roughness={0.66} />
             </mesh>
-            <mesh position={[0, 0.4, -stand.side * 1.2]}>
+            <mesh position={[0, 0.4, -stand.side * 1.2]} material={trimMat}>
               <boxGeometry args={[stand.length, 0.8, 0.7]} />
-              <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={0.55} roughness={0.4} />
             </mesh>
           </group>
         );
@@ -682,62 +748,74 @@ function DownhillStand({ stand }) {
       {crowd.map((person, index) => (
         <mesh key={index} position={[person.x, person.y, person.z]}>
           <boxGeometry args={[1.5, person.height, 1.5]} />
-          <meshStandardMaterial color={person.color} roughness={0.7} />
+          <meshStandardMaterial color={person.color} roughness={0.72} />
         </mesh>
       ))}
       {/* canopy and light bars */}
       {[-1, 1].map((side) => (
-        <mesh key={side} position={[side * (stand.length / 2 - 1), 16, 0]} castShadow>
+        <mesh key={side} position={[side * (stand.length / 2 - 1), 16, 0]} castShadow material={baseMat}>
           <boxGeometry args={[2, 30, 2]} />
-          <meshStandardMaterial color="#2c4a70" roughness={0.5} metalness={0.45} />
         </mesh>
       ))}
-      <mesh position={[0, 30, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+      <mesh position={[0, 30, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow material={stepMatB}>
         <boxGeometry args={[stand.length + 3, 1.4, stand.depth + 5]} />
-        <meshStandardMaterial color="#0f2f57" roughness={0.55} metalness={0.25} />
+      </mesh>
+      <mesh position={[0, 31, 0]} rotation={[Math.PI / 2, 0, 0]} material={roofMat}>
+        <boxGeometry args={[stand.length + 3, 0.45, stand.depth + 4.4]} />
       </mesh>
       <mesh position={[0, 28.8, 0]}>
         <boxGeometry args={[stand.length - 4, 0.7, 1.6]} />
         <meshStandardMaterial color="#fff3c4" emissive="#ffd27a" emissiveIntensity={1.6} roughness={0.3} toneMapped={false} />
       </mesh>
+      <GlowSprite color="#ffd27a" opacity={0.35} size={stand.length * 0.8} position={[0, 28.6, 0]} />
     </group>
   );
 }
 
 function DownhillFlag({ flag }) {
+  const poleMat = pbrMaterial("metal", { color: "#eef3fa", roughness: 0.8, metalness: 1, repeatX: 1, repeatY: 2 });
   return (
     <group position={[flag.x, flag.y, flag.z]}>
-      <mesh position={[0, 13, 0]}>
-        <cylinderGeometry args={[0.55, 0.8, 26, 6]} />
-        <meshStandardMaterial color="#e2e8f0" roughness={0.5} metalness={0.35} />
+      <mesh position={[0, 13, 0]} material={poleMat}>
+        <cylinderGeometry args={[0.55, 0.8, 26, 8]} />
       </mesh>
       <mesh position={[0, 24.5, 0]}>
-        <sphereGeometry args={[1.9, 10, 8]} />
-        <meshStandardMaterial color="#fde047" emissive="#fde047" emissiveIntensity={1.1} roughness={0.3} />
+        <sphereGeometry args={[1.9, 12, 8]} />
+        <meshStandardMaterial color="#fde047" emissive="#fde047" emissiveIntensity={1.2} roughness={0.3} />
       </mesh>
       <mesh position={[0, 19, 0]} rotation={[0, 0, 0]}>
         <coneGeometry args={[3.2, 9, 4]} />
-        <meshStandardMaterial color={flag.color} emissive={flag.color} emissiveIntensity={0.45} roughness={0.42} flatShading />
+        <meshStandardMaterial color={flag.color} emissive={flag.color} emissiveIntensity={0.55} roughness={0.42} flatShading />
       </mesh>
     </group>
   );
 }
 
 function FinishPlaza({ plaza }) {
+  const plazaMat = crystalMaterial({
+    kind: "ice",
+    color: "#c4e9ff",
+    emissive: "#2b7fc4",
+    emissiveIntensity: 0.24,
+    opacity: 0.94,
+    roughness: 0.24,
+    metalness: 0.18,
+    flatShading: false,
+    transparent: false,
+  });
   if (!plaza) return null;
   return (
     <group position={[plaza.x, plaza.y + 0.16, plaza.z]} rotation={[0, -plaza.heading, 0]}>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <circleGeometry args={[plaza.radius, 48]} />
-        <meshStandardMaterial color="#bfe6ff" roughness={0.28} metalness={0.18} emissive="#2b7fc4" emissiveIntensity={0.22} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow material={plazaMat}>
+        <circleGeometry args={[plaza.radius, 56]} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.2, 0]}>
         <ringGeometry args={[plaza.radius * 0.52, plaza.radius * 0.6, 48]} />
-        <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={0.9} roughness={0.25} />
+        <meshStandardMaterial color="#38bdf8" emissive="#38bdf8" emissiveIntensity={1.0} roughness={0.25} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.24, 0]}>
         <ringGeometry args={[plaza.radius * 0.24, plaza.radius * 0.29, 40]} />
-        <meshStandardMaterial color="#fde047" emissive="#facc15" emissiveIntensity={0.9} roughness={0.25} />
+        <meshStandardMaterial color="#fde047" emissive="#facc15" emissiveIntensity={1.0} roughness={0.25} />
       </mesh>
     </group>
   );
@@ -748,7 +826,7 @@ function DownhillStructures({ map, geometry }) {
   if (!geometry.downhill) return null;
   return (
     <group>
-      <DownhillLake lake={structures.lake} />
+      <DownhillLake lake={structures.lake} map={map} />
       {structures.bridges.map((bridge) => (
         <WoodenBridge key={bridge.id} bridge={bridge} />
       ))}
@@ -823,6 +901,12 @@ function transformForLampOrb(dummy, lamp) {
   dummy.scale.set(1, 1, 1);
 }
 
+function transformForSnowBank(dummy, bank) {
+  dummy.position.set(bank.x, bank.y, bank.z);
+  dummy.rotation.set(bank.tilt, bank.rot, bank.tilt * 0.5);
+  dummy.scale.set(bank.sx, bank.sy, bank.sz);
+}
+
 function setInstances(mesh, items, apply) {
   if (!mesh) return;
   const dummy = new THREE.Object3D();
@@ -835,8 +919,52 @@ function setInstances(mesh, items, apply) {
     mesh.setMatrixAt(index, dummy.matrix);
   });
   mesh.instanceMatrix.needsUpdate = true;
+  mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
   mesh.frustumCulled = false;
   mesh.computeBoundingSphere?.();
+}
+
+/** Rounded wind-blown drifts hugging both shoulders of the snow ribbon. */
+function SnowBanks({ map, geometry, quality }) {
+  const banks = useMemo(() => {
+    if (map.envType === "cave") return [];
+    const rng = mulberry32(hashString(`${map.id}-banks`));
+    const list = [];
+    const step = geometry.sampleCount > 300 ? 4 : 3;
+    for (let i = 0; i < geometry.sampleCount; i += step) {
+      const sm = geometry.samples[i];
+      if (!sm) continue;
+      for (const side of [-1, 1]) {
+        if (rng() < 0.2) continue;
+        const lateral = side * (geometry.halfWidth + 6 + rng() * 12);
+        list.push({
+          x: sm.x + sm.normalX * lateral,
+          y: sm.y - 0.7 + (rng() - 0.5) * 0.6,
+          z: sm.z + sm.normalZ * lateral,
+          sx: 9 + rng() * 11,
+          sy: 2.1 + rng() * 2.8 * Math.max(0.7, quality.scenery || 1),
+          sz: 13 + rng() * 17,
+          rot: rng() * Math.PI,
+          tilt: (rng() - 0.5) * 0.28,
+        });
+      }
+    }
+    return list;
+  }, [map.id, map.envType, geometry, quality.scenery]);
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    setInstances(ref.current, banks, transformForSnowBank);
+  }, [banks]);
+  const material = useMemo(
+    () => pbrMaterial("roofSnow", { repeatX: 3, repeatY: 2, color: "#f7fbff", envMapIntensity: 0.9 }),
+    [],
+  );
+  if (banks.length === 0) return null;
+  return (
+    <instancedMesh ref={ref} args={[null, null, banks.length]} receiveShadow={Boolean(quality.shadows)} material={material}>
+      <sphereGeometry args={[1, 10, 6]} />
+    </instancedMesh>
+  );
 }
 
 function Scenery({ map, geometry, quality }) {
@@ -866,72 +994,107 @@ function Scenery({ map, geometry, quality }) {
     setInstances(orbsRef.current, scenery.lamps, transformForLampOrb);
   }, [scenery]);
 
+  const lampGlow = useMemo(() => {
+    if (scenery.lamps.length === 0) return null;
+    const positions = new Float32Array(scenery.lamps.length * 3);
+    scenery.lamps.forEach((lamp, index) => {
+      positions[index * 3] = lamp.x;
+      positions[index * 3 + 1] = Math.max(lamp.topY, lamp.baseY + 16) + 2;
+      positions[index * 3 + 2] = lamp.z;
+    });
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    return geom;
+  }, [scenery]);
+  useDispose(lampGlow);
+
   const tree = treeGeometry();
   const isCave = map.envType === "cave";
-  const mountainColor = isCave ? "#22385c" : new THREE.Color(map.theme.edge).lerp(new THREE.Color(map.sky.horizon), 0.55).getStyle();
+  const night = Boolean(map.weather?.night);
+  const mountainColor = isCave
+    ? "#8fa5c8"
+    : new THREE.Color(map.theme.edge).lerp(new THREE.Color(map.sky.horizon), 0.55).getStyle();
+  const treeTint = new THREE.Color(map.theme.tree).lerp(new THREE.Color("#ffffff"), 0.35).getStyle();
+  const bushTint = new THREE.Color(map.theme.tree).lerp(new THREE.Color("#e2efff"), 0.55).getStyle();
   const snowCaps = scenery.mountains.filter((mountain) => mountain.snow);
+
+  const pineMat = useMemo(() => pbrMaterial("pine", { color: treeTint, flatShading: true, repeatX: 2, repeatY: 2 }), [treeTint]);
+  const rockMat = useMemo(() => pbrMaterial("rock", { color: isCave ? "#b7c8e5" : "#d9e3f2", flatShading: true, repeatX: 2, repeatY: 2 }), [isCave]);
+  const bushMat = useMemo(() => pbrMaterial("pine", { color: bushTint, flatShading: true, repeatX: 1, repeatY: 1 }), [bushTint]);
+  const mountainMat = useMemo(() => pbrMaterial("rock", { color: mountainColor, flatShading: true, repeatX: 2, repeatY: 4 }), [mountainColor]);
+  const capMat = useMemo(() => pbrMaterial("roofSnow", { color: "#f3f9ff", flatShading: true, repeatX: 2, repeatY: 2 }), []);
+  const lampMat = useMemo(() => pbrMaterial("metal", { color: "#4f6484", roughness: 0.9, metalness: 1, repeatX: 1, repeatY: 3 }), []);
+  const crystalMat = useMemo(() => crystalMaterial({
+    color: isCave ? "#c4b5fd" : "#a5f3fc",
+    emissive: isCave ? "#7c3aed" : "#22d3ee",
+    emissiveIntensity: night ? 1.35 : 0.9,
+    opacity: 0.86,
+    roughness: 0.16,
+    metalness: 0.2,
+  }), [isCave, night]);
+  const iceMat = useMemo(() => crystalMaterial({
+    color: "#bae6fd",
+    emissive: "#38bdf8",
+    emissiveIntensity: night ? 1.1 : 0.55,
+    opacity: 0.86,
+    roughness: 0.12,
+    metalness: 0.2,
+  }), [night]);
 
   return (
     <group>
       {scenery.pines.length > 0 && (
-        <instancedMesh ref={pinesRef} args={[tree, null, scenery.pines.length]} castShadow={Boolean(quality.shadows)}>
-          <meshStandardMaterial color={map.theme.tree} roughness={0.86} flatShading />
+        <instancedMesh ref={pinesRef} args={[tree, pineMat, scenery.pines.length]} castShadow={Boolean(quality.shadows)}>
+          <primitive object={tree} attach="geometry" />
         </instancedMesh>
       )}
       {scenery.rocks.length > 0 && (
-        <instancedMesh ref={rocksRef} args={[null, null, scenery.rocks.length]} castShadow={Boolean(quality.shadows)}>
+        <instancedMesh ref={rocksRef} args={[null, rockMat, scenery.rocks.length]} castShadow={Boolean(quality.shadows)}>
           <dodecahedronGeometry args={[1, 0]} />
-          <meshStandardMaterial color={isCave ? "#46608a" : "#8093ad"} roughness={0.93} flatShading />
         </instancedMesh>
       )}
       {scenery.crystals.length > 0 && (
-        <instancedMesh ref={crystalsRef} args={[null, null, scenery.crystals.length]}>
+        <instancedMesh ref={crystalsRef} args={[null, crystalMat, scenery.crystals.length]}>
           <octahedronGeometry args={[1, 0]} />
-          <meshStandardMaterial
-            color={isCave ? "#c4b5fd" : "#a5f3fc"}
-            emissive={isCave ? "#7c3aed" : "#22d3ee"}
-            emissiveIntensity={map.weather?.night ? 1.15 : 0.8}
-            roughness={0.16}
-            transparent
-            opacity={0.86}
-            flatShading
-          />
         </instancedMesh>
       )}
       {scenery.bushes.length > 0 && (
-        <instancedMesh ref={bushesRef} args={[null, null, scenery.bushes.length]} castShadow={Boolean(quality.shadows)}>
+        <instancedMesh ref={bushesRef} args={[null, bushMat, scenery.bushes.length]} castShadow={Boolean(quality.shadows)}>
           <icosahedronGeometry args={[1, 1]} />
-          <meshStandardMaterial color={new THREE.Color(map.theme.tree).lerp(new THREE.Color("#e2efff"), 0.55).getStyle()} roughness={0.9} flatShading />
         </instancedMesh>
       )}
       {scenery.iceSpikes.length > 0 && (
-        <instancedMesh ref={iceRef} args={[null, null, scenery.iceSpikes.length]}>
+        <instancedMesh ref={iceRef} args={[null, iceMat, scenery.iceSpikes.length]}>
           <coneGeometry args={[1, 2, 5]} />
-          <meshStandardMaterial color="#bae6fd" emissive="#38bdf8" emissiveIntensity={0.4} roughness={0.12} transparent opacity={0.86} flatShading />
         </instancedMesh>
       )}
       {scenery.mountains.length > 0 && (
-        <instancedMesh ref={mountainsRef} args={[null, null, scenery.mountains.length]}>
+        <instancedMesh ref={mountainsRef} args={[null, mountainMat, scenery.mountains.length]}>
           <coneGeometry args={[1, 1, 6, 3]} />
-          <meshStandardMaterial color={mountainColor} roughness={0.95} flatShading />
         </instancedMesh>
       )}
       {snowCaps.length > 0 && (
-        <instancedMesh ref={capsRef} args={[null, null, snowCaps.length]}>
+        <instancedMesh ref={capsRef} args={[null, capMat, snowCaps.length]}>
           <coneGeometry args={[1, 1, 6, 2]} />
-          <meshStandardMaterial color="#f1f8ff" roughness={0.85} flatShading />
         </instancedMesh>
       )}
       {scenery.lamps.length > 0 && (
         <>
-          <instancedMesh ref={postsRef} args={[null, null, scenery.lamps.length]}>
+          <instancedMesh ref={postsRef} args={[null, lampMat, scenery.lamps.length]}>
             <cylinderGeometry args={[0.55, 0.8, 1, 6]} />
-            <meshStandardMaterial color="#27364f" roughness={0.6} metalness={0.4} />
           </instancedMesh>
           <instancedMesh ref={orbsRef} args={[null, null, scenery.lamps.length]}>
             <sphereGeometry args={[2.6, 12, 10]} />
             <meshBasicMaterial color={isCave ? "#67e8f9" : "#ffd58a"} toneMapped={false} />
           </instancedMesh>
+          {lampGlow && (
+            <points
+              geometry={lampGlow}
+              material={glowPointsMaterial(isCave ? "#67e8f9" : "#ffd58a", 34, 0.85)}
+              frustumCulled={false}
+              renderOrder={6}
+            />
+          )}
         </>
       )}
     </group>
@@ -957,30 +1120,44 @@ function SunLight({ map, quality }) {
   useFrame((state) => {
     const light = lightRef.current;
     if (!light) return;
+    tickShaderTime(state.clock.elapsedTime);
     const cam = state.camera.position;
-    light.position.set(cam.x + sunDir.x * 420, cam.y + sunDir.y * 420, cam.z + sunDir.z * 420);
-    light.target.position.set(cam.x, cam.y - 20, cam.z);
+    // Slow, continuous solar drift sweeps shadows across the snowfield.
+    const drift = Math.sin(state.clock.elapsedTime * 0.015) * 0.05;
+    const cos = Math.cos(drift);
+    const sin = Math.sin(drift);
+    const sx = sunDir.x * cos - sunDir.z * sin;
+    const sz = sunDir.x * sin + sunDir.z * cos;
+    // Snap the shadow focus to a grid so texels do not shimmer as the camera moves.
+    const snap = 4;
+    const tx = Math.round(cam.x / snap) * snap;
+    const tz = Math.round(cam.z / snap) * snap;
+    light.position.set(tx + sx * 420, cam.y + sunDir.y * 420, tz + sz * 420);
+    light.target.position.set(tx, cam.y - 20, tz);
     light.target.updateMatrixWorld();
   });
 
   const shadows = Boolean(quality.shadows);
   const mapSize = quality.shadowMap || 1024;
+  const extent = mapSize >= 2048 ? 260 : 200;
+  const night = Boolean(map.weather?.night);
+  const cave = map.envType === "cave";
   return (
     <directionalLight
       ref={lightRef}
       color={map.sky.sun}
-      intensity={map.weather?.night ? 2.1 : 2.7}
+      intensity={cave ? 1.25 : night ? 1.4 : 2.5}
       castShadow={shadows}
       shadow-mapSize-width={mapSize}
       shadow-mapSize-height={mapSize}
-      shadow-camera-left={-210}
-      shadow-camera-right={210}
-      shadow-camera-top={210}
-      shadow-camera-bottom={-210}
+      shadow-camera-left={-extent}
+      shadow-camera-right={extent}
+      shadow-camera-top={extent}
+      shadow-camera-bottom={-extent}
       shadow-camera-near={40}
-      shadow-camera-far={1100}
-      shadow-bias={-0.0007}
-      shadow-normalBias={0.7}
+      shadow-camera-far={1200}
+      shadow-bias={-0.0006}
+      shadow-normalBias={0.75}
     />
   );
 }
@@ -988,26 +1165,29 @@ function SunLight({ map, quality }) {
 /** Static world for one race map: terrain, ribbon, props, pads, ramps, gates and scenery. */
 export function TrackWorld({ map, geometry, quality }) {
   const sunDir = useMemo(() => new THREE.Vector3(...map.sky.sunDir).normalize(), [map]);
+  const envOn = quality.environment !== false;
+  const night = Boolean(map.weather?.night);
   return (
     <group>
-      <hemisphereLight args={[map.sky.ambient, map.theme.edge, 1.05]} />
-      <ambientLight intensity={map.weather?.night ? 0.42 : 0.3} color={map.sky.ambient} />
+      <hemisphereLight args={[map.sky.ambient, map.theme.edge, envOn ? 0.42 : 0.95]} />
+      <ambientLight intensity={night ? 0.26 : envOn ? 0.08 : 0.28} color={map.sky.ambient} />
       <directionalLight
         position={[-sunDir.x * 260, 180, -sunDir.z * 260]}
-        intensity={map.weather?.night ? 0.4 : 0.55}
+        intensity={night ? 0.28 : 0.42}
         color={map.sky.horizon}
       />
       <SunLight map={map} quality={quality} />
       <Terrain map={map} geometry={geometry} quality={quality} />
       <TrackRibbon map={map} geometry={geometry} />
       <LakePlane map={map} />
+      <SnowBanks map={map} geometry={geometry} quality={quality} />
       <DownhillStructures map={map} geometry={geometry} />
       <Obstacles map={map} geometry={geometry} quality={quality} />
       <Ramps geometry={geometry} />
       {geometry.boostPads.map((pad, index) => (
         <BoostPad key={pad.id} pad={pad} index={index} />
       ))}
-      <Gates geometry={geometry} />
+      <Gates geometry={geometry} map={map} />
       <Scenery map={map} geometry={geometry} quality={quality} />
     </group>
   );

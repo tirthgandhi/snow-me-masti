@@ -20,6 +20,7 @@ import {
 import {
   DEFAULT_SKATER_ID,
   DEFAULT_SLED_ID,
+  DOWNHILL_SECTIONS,
   GAME_MODES,
   MAPS,
   PHYSICS,
@@ -163,19 +164,47 @@ export default function RaceView() {
           color: racer.isMe ? "#fde047" : skater.color,
         };
       });
+      // Spatial audio inputs: nearest rival whoosh, crowd near start/finish, wind.
+      let nearest = Infinity;
+      const lx = Number(local.x) || 0;
+      const lz = Number(local.z) || 0;
+      for (const racer of racers) {
+        if (racer.isMe) continue;
+        const distance = Math.hypot((racer.x || 0) - lx, (racer.z || 0) - lz);
+        if (distance < nearest) nearest = distance;
+      }
+      const nearby = clamp(1 - nearest / 150, 0, 1);
+      const meNow = roomRef.current?.players?.find((player) => player.id === net.playerId);
+      let crowd = 0;
+      if (meNow) {
+        if (meNow.finished) {
+          crowd = 1;
+        } else if (map.route === "downhill") {
+          const p = clamp(Number(meNow.progress ?? meNow.trackS) || 0, 0, 1);
+          crowd = Math.max(clamp(1 - p / 0.08, 0, 1), clamp((p - 0.88) / 0.12, 0, 1));
+        } else {
+          const trackS = Number.isFinite(meNow.trackS) ? meNow.trackS : 0;
+          crowd = Math.max(clamp(1 - trackS / 0.08, 0, 1), clamp((trackS - 0.88) / 0.12, 0, 1));
+        }
+      }
+      const windStrength = clamp(Number(map.weather?.wind) || 0.3, 0, 1);
       gameAudio.updateRide({
         speed: local.speed,
         slip: local.slip,
         drifting: local.drifting,
         airborne: local.airborne,
         boosting: local.boostMs > 0,
+        surface: local.surface,
+        nearby,
+        crowd,
+        wind: windStrength,
       });
       setHud({ now, local, diag, dots, cameraMode: net.cameraMode || 0 });
     };
     sample();
     const timer = window.setInterval(sample, 80);
     return () => window.clearInterval(timer);
-  }, [net, getServerNow]);
+  }, [net, getServerNow, map]);
 
   // Countdown beeps + lap chimes + finish fanfare.
   const beepRef = useRef({ label: null, lap: myLap, finished: myFinished, status: room.status });
@@ -246,6 +275,30 @@ export default function RaceView() {
   const boosting = boostMs > 0;
   const diag = hud.diag;
 
+  // Course progress rail: downhill sections or circuit laps.
+  const downhill = map.route === "downhill";
+  const sections = map.sections?.length ? map.sections : DOWNHILL_SECTIONS;
+  const rawProgress = Number(myPlayer.progress ?? myPlayer.trackS ?? 0) || 0;
+  const trackProgress = myPlayer.finished
+    ? 1
+    : downhill
+      ? clamp(rawProgress, 0, 1)
+      : clamp(rawProgress / Math.max(1, room.laps), 0, 1);
+  const progressPct = Math.round(trackProgress * 100);
+  const sectionIndex = downhill
+    ? clamp(
+      sections.findIndex((section) => trackProgress >= section.from && trackProgress < section.to),
+      -1,
+      sections.length - 1,
+    )
+    : -1;
+  const currentSection = sectionIndex >= 0 ? sections[sectionIndex] : null;
+  const sectionLabel = currentSection?.name || sections[sections.length - 1]?.name || "";
+  const progressTicks = downhill
+    ? sections.slice(1).map((section) => section.from * 100)
+    : Array.from({ length: Math.max(0, room.laps - 1) }, (_, index) => ((index + 1) / room.laps) * 100);
+  const lapNow = Math.min(room.laps, (myPlayer.lapsCompleted || 0) + 1);
+
   const sortedPlayers = [...room.players].sort((a, b) => a.position - b.position || a.seatNumber - b.seatNumber);
   const mySkater = SKATER_BY_ID[myPlayer.skaterId] || SKATERS[0];
   const mySled = SLED_BY_ID[myPlayer.sledId] || SLED_BY_ID[DEFAULT_SLED_ID];
@@ -282,10 +335,10 @@ export default function RaceView() {
           <span className="hud-label">
             <Flag size={13} /> {isPractice ? "FREE RIDE" : map.route === "downhill" ? "SECTION" : "LAP"}
           </span>
-          {map.route === "downhill" && !isPractice ? (
+          {downhill && !isPractice ? (
             <strong>
-              {Math.max(1, Math.min(5, Math.floor((myPlayer.progress || myPlayer.trackS || 0) * 5) + 1))}
-              <small>/5</small>
+              {sectionIndex >= 0 ? sectionIndex + 1 : Math.max(1, Math.min(sections.length, Math.floor(rawProgress * sections.length) + 1))}
+              <small>/{sections.length}</small>
             </strong>
           ) : (
             <strong>
@@ -336,6 +389,53 @@ export default function RaceView() {
               <Pause size={17} />
             </button>
           )}
+        </div>
+      </div>
+
+      {/* ---------- Track progress rail ---------- */}
+      <div className="race-progress glass-hud" aria-label="Track progress">
+        <div className="race-progress-head">
+          <span className="race-progress-kicker">
+            <Flag size={12} />
+            {downhill
+              ? `${isPractice ? "FREERIDE" : `SECTION ${sectionIndex >= 0 ? sectionIndex + 1 : sections.length}`}${sectionLabel ? ` · ${sectionLabel}` : ""}`
+              : myPlayer.finished
+                ? "FINISHED"
+                : `LAP ${lapNow} OF ${room.laps}`}
+          </span>
+          <span className="race-progress-pct">{progressPct}%</span>
+        </div>
+        <div
+          className="race-progress-track"
+          role="progressbar"
+          aria-label="Course progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progressPct}
+        >
+          <div className="race-progress-fill" style={{ width: `${progressPct}%` }} />
+          {progressTicks.map((tick, index) => (
+            <span
+              key={index}
+              className={`race-progress-tick ${progressPct >= tick ? "race-progress-tick-done" : ""}`}
+              style={{ left: `${tick}%` }}
+            />
+          ))}
+          <span
+            className={`race-progress-marker ${myPlayer.finished ? "race-progress-marker-done" : ""}`}
+            style={{ left: `${progressPct}%` }}
+          />
+        </div>
+        <div className="race-progress-foot">
+          <span>START</span>
+          <span className="race-progress-foot-mid">
+            {myPlayer.finished
+              ? "COURSE COMPLETE"
+              : downhill
+                ? `${Math.max(0, 100 - progressPct)}% TO VALLEY`
+                : `${Math.max(0, room.laps - (myPlayer.lapsCompleted || 0))} LAP${room.laps - (myPlayer.lapsCompleted || 0) === 1 ? "" : "S"} TO GO`}
+          </span>
+          <span>FINISH</span>
         </div>
       </div>
 

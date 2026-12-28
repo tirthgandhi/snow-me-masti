@@ -232,6 +232,147 @@
   flex: none;
 }
 
+/* ---------- Track progress rail ---------- */
+
+.race-progress {
+  position: absolute;
+  top: 84px;
+  left: 50%;
+  z-index: 10;
+  transform: translateX(-50%);
+  width: min(440px, 40vw);
+  padding: 9px 13px 8px;
+  border-radius: 16px;
+  pointer-events: none;
+  background:
+    linear-gradient(165deg, rgba(13, 31, 62, 0.8), rgba(4, 12, 27, 0.72));
+  box-shadow:
+    0 18px 42px -24px rgba(0, 0, 0, 0.95),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.race-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.race-progress-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: #d9ecff;
+  font-family: var(--font-tech);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.race-progress-kicker svg {
+  flex: none;
+  color: #ffb48a;
+}
+
+.race-progress-pct {
+  flex: none;
+  color: #fff;
+  font-family: var(--font-tech);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.race-progress-track {
+  position: relative;
+  height: 9px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(8, 20, 42, 0.85), rgba(18, 40, 74, 0.7));
+  border: 1px solid rgba(150, 198, 255, 0.18);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+.race-progress-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #38bdf8, #7dd3fc 45%, #ffb347 78%, #ff7a45);
+  box-shadow: 0 0 16px -2px rgba(125, 211, 252, 0.75);
+  transition: width 0.16s linear;
+  overflow: hidden;
+}
+
+.race-progress-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.38), transparent 55%);
+  border-radius: inherit;
+}
+
+.race-progress-tick {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: rgba(190, 224, 255, 0.32);
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.race-progress-tick-done {
+  background: rgba(255, 240, 210, 0.85);
+  box-shadow: 0 0 8px rgba(255, 200, 120, 0.7);
+}
+
+.race-progress-marker {
+  position: absolute;
+  top: 50%;
+  width: 15px;
+  height: 15px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #7dd3fc 55%, #0284c7);
+  border: 2px solid rgba(7, 20, 42, 0.9);
+  box-shadow: 0 0 0 2px rgba(125, 211, 252, 0.35), 0 0 16px rgba(125, 211, 252, 0.9);
+  transition: left 0.16s linear;
+}
+
+.race-progress-marker-done {
+  background: radial-gradient(circle at 35% 30%, #fff8dc, #ffd166 55%, #f59e0b);
+  box-shadow: 0 0 0 2px rgba(255, 209, 102, 0.4), 0 0 16px rgba(255, 190, 80, 0.95);
+}
+
+.race-progress-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  color: rgba(158, 190, 228, 0.78);
+  font-family: var(--font-tech);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.race-progress-foot-mid {
+  color: #e2f2ff;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* ---------- Live standings ---------- */
 
 .race-standings {
@@ -392,8 +533,19 @@
 }
 
 .race-speed-card {
+  position: relative;
   padding: 11px 12px 12px;
   border-radius: 18px;
+  overflow: hidden;
+}
+
+.race-speed-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(125, 211, 252, 0.6), transparent);
+  pointer-events: none;
 }
 
 .race-speed-top {
@@ -439,6 +591,7 @@
   line-height: 0.95;
   color: #fff;
   font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 22px rgba(125, 211, 252, 0.4);
 }
 
 .race-speed-value span {
@@ -606,7 +759,7 @@
 
 .race-finished-banner {
   position: absolute;
-  top: 86px;
+  top: 146px;
   left: 50%;
   z-index: 11;
   transform: translateX(-50%);
@@ -822,6 +975,24 @@
 @media (max-width: 1100px) {
   .hud-trail {
     display: none;
+  }
+
+  .race-progress {
+    width: 280px;
+  }
+
+  .race-progress-foot-mid {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .race-progress {
+    display: none;
+  }
+
+  .race-finished-banner {
+    top: 84px;
   }
 }
 

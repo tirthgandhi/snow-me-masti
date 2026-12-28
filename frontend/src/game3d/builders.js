@@ -121,7 +121,9 @@ export function buildTerrainGeometry(map, geometry, segments = 64) {
   const count = cols * cols;
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
+  const uvs = new Float32Array(count * 2);
   const indices = new Uint32Array(segments * segments * 6);
+  const TILE = 76;
 
   const low = new THREE.Color(map.theme.groundAlt);
   const mid = new THREE.Color(map.theme.ground);
@@ -144,6 +146,8 @@ export function buildTerrainGeometry(map, geometry, segments = 64) {
       colors[index * 3] = scratch.r;
       colors[index * 3 + 1] = scratch.g;
       colors[index * 3 + 2] = scratch.b;
+      uvs[index * 2] = x / TILE;
+      uvs[index * 2 + 1] = z / TILE;
     }
   }
 
@@ -164,6 +168,7 @@ export function buildTerrainGeometry(map, geometry, segments = 64) {
   const result = new THREE.BufferGeometry();
   result.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   result.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  result.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
   result.setIndex(new THREE.BufferAttribute(indices, 1));
   result.computeVertexNormals();
   result.computeBoundingSphere();
@@ -178,9 +183,20 @@ export function buildTrackGeometry(map, geometry) {
   const { samples, sampleCount, halfWidth } = geometry;
   const SH = 58; // apron width
   const cols = 6;
+  const TILE = 62; // PBR texture tiling in world units
   const positions = new Float32Array(sampleCount * cols * 3);
   const colors = new Float32Array(sampleCount * cols * 3);
+  const uvs = new Float32Array(sampleCount * cols * 2);
+  const surf = new Float32Array(sampleCount * cols);
+  const lateralCols = [
+    -(halfWidth + SH), -(halfWidth + 5), -halfWidth,
+    halfWidth, halfWidth + 5, halfWidth + SH,
+  ];
+  const hardness = { ice: 1, rough: 0.62, packed: 0.34, fresh: 0.08 };
   const indices = [];
+  let along = 0;
+  let lastX = samples[0]?.x || 0;
+  let lastZ = samples[0]?.z || 0;
 
   const edge = new THREE.Color(map.theme.edge);
   const ground = new THREE.Color(map.theme.ground);
@@ -190,7 +206,7 @@ export function buildTrackGeometry(map, geometry) {
   const color = new THREE.Color();
   const apron = new THREE.Color();
 
-  const put = (i, c, x, y, z, col) => {
+  const put = (i, c, x, y, z, col, surfValue = 0) => {
     const idx = i * cols + c;
     positions[idx * 3] = x;
     positions[idx * 3 + 1] = y;
@@ -198,10 +214,19 @@ export function buildTrackGeometry(map, geometry) {
     colors[idx * 3] = col.r;
     colors[idx * 3 + 1] = col.g;
     colors[idx * 3 + 2] = col.b;
+    uvs[idx * 2] = lateralCols[c] / TILE;
+    uvs[idx * 2 + 1] = along / TILE;
+    surf[idx] = surfValue;
   };
 
   for (let i = 0; i < sampleCount; i += 1) {
     const sm = samples[i];
+    if (i > 0) {
+      along += Math.hypot(sm.x - lastX, sm.z - lastZ);
+    }
+    lastX = sm.x;
+    lastZ = sm.z;
+    const hardnessValue = hardness[sm.surface] ?? 0.34;
     const nx = sm.normalX;
     const nz = sm.normalZ;
     const surface = SURFACES[sm.surface] || SURFACES.packed;
@@ -222,26 +247,26 @@ export function buildTrackGeometry(map, geometry) {
     apron.copy(ground).lerp(groundAlt, 0.5).multiplyScalar(0.9);
     let apronLeftY = terrainHeightAt(map, x0, z0) + 0.7;
     if (geometry.downhill) apronLeftY = Math.max(sm.y - 18, Math.min(sm.y + 6, apronLeftY));
-    put(i, 0, x0, apronLeftY, z0, apron);
+    put(i, 0, x0, apronLeftY, z0, apron, hardnessValue);
 
     // c1 left shoulder lip
     const x1 = sm.x - nx * (halfWidth + 5);
     const z1 = sm.z - nz * (halfWidth + 5);
     apron.copy(edgeCol);
-    put(i, 1, x1, sm.y - 0.45, z1, apron);
+    put(i, 1, x1, sm.y - 0.45, z1, apron, hardnessValue);
 
     // c2 / c3 rideable surface
     color.copy(surfaceBase).lerp(new THREE.Color(surface.color), icy ? 0.85 : 0.38);
     if (sm.surface === "fresh") color.lerp(new THREE.Color("#ffffff"), 0.35);
     if (sm.surface === "ice") color.lerp(new THREE.Color("#6fd4ff"), 0.35);
     color.multiplyScalar(jitter);
-    put(i, 2, sm.x - nx * halfWidth, sm.y + 0.1, sm.z - nz * halfWidth, color);
-    put(i, 3, sm.x + nx * halfWidth, sm.y + 0.1, sm.z + nz * halfWidth, color);
+    put(i, 2, sm.x - nx * halfWidth, sm.y + 0.1, sm.z - nz * halfWidth, color, hardnessValue);
+    put(i, 3, sm.x + nx * halfWidth, sm.y + 0.1, sm.z + nz * halfWidth, color, hardnessValue);
 
     // c4 right shoulder lip
     const x4 = sm.x + nx * (halfWidth + 5);
     const z4 = sm.z + nz * (halfWidth + 5);
-    put(i, 4, x4, sm.y - 0.45, z4, edgeCol);
+    put(i, 4, x4, sm.y - 0.45, z4, edgeCol, Math.min(0.5, hardnessValue));
 
     // c5 outer right apron → terrain
     const x5 = sm.x + nx * (halfWidth + SH);
@@ -249,7 +274,7 @@ export function buildTrackGeometry(map, geometry) {
     apron.copy(ground).lerp(groundAlt, 0.5).multiplyScalar(0.9);
     let apronRightY = terrainHeightAt(map, x5, z5) + 0.7;
     if (geometry.downhill) apronRightY = Math.max(sm.y - 18, Math.min(sm.y + 6, apronRightY));
-    put(i, 5, x5, apronRightY, z5, apron);
+    put(i, 5, x5, apronRightY, z5, apron, hardnessValue);
     void pEdge;
   }
 
@@ -269,6 +294,8 @@ export function buildTrackGeometry(map, geometry) {
   const result = new THREE.BufferGeometry();
   result.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   result.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  result.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  result.setAttribute("aSurf", new THREE.BufferAttribute(surf, 1));
   result.setIndex(indices);
   result.computeVertexNormals();
   result.computeBoundingSphere();

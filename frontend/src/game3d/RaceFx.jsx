@@ -22,19 +22,60 @@ function cameraFocus(net) {
   const local = net.predictor.visual();
   if (local) {
     const y = net.geometry.heightAt(local.x, local.z);
-    return { x: local.x, z: local.z, y, heading: local.heading, speed: local.speed, boostMs: local.boostMs || 0, airborne: local.airborne };
+    return {
+      x: local.x,
+      z: local.z,
+      y,
+      heading: local.heading,
+      speed: local.speed,
+      boostMs: local.boostMs || 0,
+      airborne: local.airborne,
+      slip: Number(local.slip) || 0,
+      drifting: Boolean(local.drifting),
+      lean: Number(local.lean) || 0,
+    };
   }
   // Countdown before racing: frame our starting-grid slot.
   const me = net.room?.players?.find((player) => player.id === net.playerId);
   const grid = net.gridPosition(me?.seatNumber || 1);
-  return { x: grid.x, z: grid.z, y: net.geometry.heightAt(grid.x, grid.z), heading: grid.heading, speed: 0, boostMs: 0, airborne: false };
+  return {
+    x: grid.x,
+    z: grid.z,
+    y: net.geometry.heightAt(grid.x, grid.z),
+    heading: grid.heading,
+    speed: 0,
+    boostMs: 0,
+    airborne: false,
+    slip: 0,
+    drifting: false,
+    lean: 0,
+  };
 }
 
-/** Chase / wide / close camera with damped follow, speed FOV, free-look and shake. */
+function approachAngle(current, target, alpha) {
+  let delta = target - current;
+  while (delta > Math.PI) delta -= Math.PI * 2;
+  while (delta < -Math.PI) delta += Math.PI * 2;
+  return current + delta * alpha;
+}
+
+/**
+ * Cinematic chase camera: spring-damped follow, smoothed heading, speed-scaled
+ * look-ahead, terrain-aware lift, landing compression, drift banking and
+ * multi-frequency speed rumble. Free-look yaw/pitch is layered on top.
+ */
 export function RaceCamera({ net, settings, reducedMotion = false }) {
   const smoothedPos = useRef(new THREE.Vector3());
   const smoothedLook = useRef(new THREE.Vector3());
   const initialized = useRef(false);
+  const rig = useRef({
+    heading: null,
+    airborne: false,
+    landOffset: 0,
+    landVel: 0,
+    bank: 0,
+    boostPulse: 0,
+  });
   const tempPos = useMemo(() => new THREE.Vector3(), []);
   const tempLook = useMemo(() => new THREE.Vector3(), []);
 
@@ -48,6 +89,20 @@ export function RaceCamera({ net, settings, reducedMotion = false }) {
     const sensitivity = cameraSensitivityFactor(settingsNow);
     const speedRatio = Math.max(0, Math.min(1.35, Math.abs(focus.speed) / 370));
     const boosting = focus.boostMs > 0;
+    const r = rig.current;
+
+    // Landing compression spring: air -> ground or hard jolt kicks the rig down.
+    if (r.airborne && !focus.airborne && net.status === "racing") {
+      r.landVel -= 78 + speedRatio * 82 + (net.landFx || 0) * 70;
+    }
+    r.airborne = Boolean(focus.airborne);
+    r.landVel += (-r.landOffset * 150 - r.landVel * 15) * dt;
+    r.landOffset = Math.max(-26, Math.min(9, r.landOffset + r.landVel * dt));
+    r.boostPulse += ((boosting ? 1 : 0) - r.boostPulse) * (1 - Math.exp(-6 * dt));
+
+    // Smooth heading drives the chase arm so hard carves arc instead of snapping.
+    if (r.heading === null) r.heading = focus.heading;
+    r.heading = approachAngle(r.heading, focus.heading, 1 - Math.exp(-6.5 * dt));
 
     let targetX;
     let targetY;
@@ -58,24 +113,35 @@ export function RaceCamera({ net, settings, reducedMotion = false }) {
 
     if (net.status === "countdown") {
       // Slow cinematic crane around the staged racer during the countdown.
-      const orbit = focus.heading + Math.PI + Math.sin(time * 0.42) * 0.62;
+      const orbit = r.heading + Math.PI + Math.sin(time * 0.42) * 0.62;
       const radius = 82 + Math.sin(time * 0.31) * 10;
       targetX = focus.x + Math.cos(orbit) * radius;
       targetZ = focus.z + Math.sin(orbit) * radius;
       targetY = focus.y + 29 + Math.sin(time * 0.5) * 5;
     } else {
       // Behind the racer: heading points travel direction, so add PI for behind.
-      const behindAngle = focus.heading + Math.PI + net.look.yaw;
+      const behindAngle = r.heading + Math.PI + net.look.yaw;
       const pitchLift = Math.sin(net.look.pitch) * mode.distance;
-      const distance = mode.distance + speedRatio * 12 + (boosting ? -6 : 0);
+      const distance = mode.distance + speedRatio * 12 - r.boostPulse * 7;
       targetX = focus.x + Math.cos(behindAngle) * distance;
       targetZ = focus.z + Math.sin(behindAngle) * distance;
-      targetY = focus.y + mode.height + pitchLift - speedRatio * 4 + (focus.airborne ? 4 : 0);
-      const forwardX = Math.cos(focus.heading + net.look.yaw);
-      const forwardZ = Math.sin(focus.heading + net.look.yaw);
-      lookX = focus.x + forwardX * mode.ahead;
-      lookZ = focus.z + forwardZ * mode.ahead;
-      lookY = focus.y + 12 - net.look.pitch * 26;
+      // Terrain-aware floor: keep the camera above ridges behind the rider.
+      const floor = net.geometry.heightAt(targetX, targetZ) + 15;
+      targetY = Math.max(
+        floor,
+        focus.y + mode.height + pitchLift - speedRatio * 4 + (focus.airborne ? 4 : 0),
+      );
+      // Look-ahead pulls into the turn with speed and leans with drift slip.
+      const lookHeading = focus.heading + net.look.yaw;
+      const ahead = mode.ahead * (1 + speedRatio * 0.3);
+      const forwardX = Math.cos(lookHeading);
+      const forwardZ = Math.sin(lookHeading);
+      const sideX = -forwardZ;
+      const sideZ = forwardX;
+      const driftLead = Math.max(-1, Math.min(1, focus.slip * 1.6 + (focus.drifting ? focus.slip * 0.8 : 0)));
+      lookX = focus.x + forwardX * ahead + sideX * driftLead * 26;
+      lookZ = focus.z + forwardZ * ahead + sideZ * driftLead * 26;
+      lookY = focus.y + 12 - net.look.pitch * 26 + (focus.airborne ? 4 : 0);
     }
 
     tempPos.set(targetX, targetY, targetZ);
@@ -89,29 +155,53 @@ export function RaceCamera({ net, settings, reducedMotion = false }) {
 
     const followRate = (net.status === "countdown" ? 2.6 : 7.5) * (0.72 + sensitivity * 0.4);
     const alpha = 1 - Math.exp(-followRate * dt);
-    smoothedPos.current.lerp(tempPos, alpha);
-    smoothedLook.current.lerp(tempLook, alpha);
+    // Vertical follow is a touch softer, giving the camera weight over crests.
+    const alphaY = 1 - Math.exp(-(net.status === "countdown" ? 2.6 : 4.8) * (0.72 + sensitivity * 0.4) * dt);
+    smoothedPos.current.x += (tempPos.x - smoothedPos.current.x) * alpha;
+    smoothedPos.current.z += (tempPos.z - smoothedPos.current.z) * alpha;
+    smoothedPos.current.y += (tempPos.y - smoothedPos.current.y) * alphaY;
+    smoothedLook.current.lerp(tempLook, 1 - Math.exp(-(net.status === "countdown" ? 2.6 : 9.2) * dt));
 
-    // Shake: speed rumble + collision / boost impulses.
+    // Bank into drifts + free-look; reduced-motion dampens tilt heavily.
+    const slipNow = Number(net.predictor.state?.slip) || 0;
+    const bankTarget = net.status === "racing"
+      ? (-net.look.yaw * 0.15 - slipNow * 0.06 - focus.lean * 0.03) * (0.3 + speedRatio * 0.7)
+      : 0;
+    r.bank += (bankTarget - r.bank) * (1 - Math.exp(-4.2 * dt));
+
+    // Impact / landing impulse decays quickly into the shake amplitude.
+    const impact = net.shake || 0;
     const motionScale = reducedMotion ? 0.18 : 1;
-    const rumble = speedRatio * speedRatio * 0.42;
-    const amplitude = (rumble + (net.shake || 0) * 2.2) * motionScale;
-    const shakeX = Math.sin(time * 47.3) * amplitude + Math.sin(time * 91.7) * amplitude * 0.4;
-    const shakeY = Math.cos(time * 53.1) * amplitude * 0.8;
+    const rumble = speedRatio * speedRatio * 0.36;
+    const boostRumble = r.boostPulse * 0.22 + (net.boostFx || 0) * 0.3;
+    const amplitude = (rumble + boostRumble + impact * 2.4) * motionScale;
+    const shakeX = (Math.sin(time * 47.3) + Math.sin(time * 91.7) * 0.4 + Math.sin(time * 27.1) * 0.25) * amplitude;
+    const shakeY = (Math.cos(time * 53.1) * 0.8 + Math.sin(time * 71.9) * 0.3) * amplitude;
+    const shakeZ = Math.cos(time * 43.9) * amplitude;
 
+    const dip = r.landOffset;
     camera.position.set(
       smoothedPos.current.x + shakeX,
-      smoothedPos.current.y + shakeY,
-      smoothedPos.current.z + Math.cos(time * 43.9) * amplitude,
+      smoothedPos.current.y + shakeY + dip,
+      smoothedPos.current.z + shakeZ,
     );
-    tempLook.set(smoothedLook.current.x + shakeX * 0.3, smoothedLook.current.y + shakeY * 0.3, smoothedLook.current.z);
+    // Landing also pitches the look point slightly down, then springs back.
+    tempLook.set(
+      smoothedLook.current.x + shakeX * 0.3,
+      smoothedLook.current.y + shakeY * 0.3 + dip * 0.35,
+      smoothedLook.current.z,
+    );
     camera.lookAt(tempLook);
     if (net.status === "racing") {
-      const roll = -net.look.yaw * 0.08 - (net.predictor.state?.slip || 0) * 0.035;
-      camera.rotation.z += roll * motionScale;
+      camera.rotation.z += r.bank * motionScale;
     }
 
-    const fovTarget = mode.fov + speedRatio * 13 + (boosting ? 7 : 0) + (net.boostFx || 0) * 6;
+    const fovTarget =
+      mode.fov
+      + speedRatio * 12
+      + r.boostPulse * 7
+      + (net.boostFx || 0) * 6
+      - Math.max(0, -dip) * 0.18;
     if (Math.abs(camera.fov - fovTarget) > 0.02) {
       camera.fov += (fovTarget - camera.fov) * (1 - Math.exp(-5 * dt));
       camera.updateProjectionMatrix();
@@ -159,10 +249,20 @@ const SPRAY_FRAGMENT = /* glsl */ `
   varying float vAlpha;
   varying vec3 vColor;
   void main() {
-    vec4 mask = texture2D(uMap, gl_PointCoord);
-    float alpha = mask.a * vAlpha;
+    vec2 q = gl_PointCoord - 0.5;
+    float r = length(q);
+    float soft = texture2D(uMap, gl_PointCoord).a;
+    // Soft snow puff core plus a six-point crystal flare.
+    float ang = atan(q.y, q.x);
+    float arms = pow(abs(cos(ang * 3.0)), 7.0) * smoothstep(0.5, 0.06, r) * smoothstep(0.03, 0.14, r);
+    float core = smoothstep(0.48, 0.04, r);
+    float mask = clamp(soft * 0.62 + core * 0.32 + arms * 0.34, 0.0, 1.0);
+    float alpha = mask * vAlpha;
     if (alpha < 0.012) discard;
-    gl_FragColor = vec4(vColor, alpha);
+    vec3 col = mix(vColor, vec3(1.0), core * 0.22);
+    gl_FragColor = vec4(col, alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -173,7 +273,7 @@ const scratchColor = new THREE.Color();
  * every racer, emitted from the simulated (predicted/interpolated) frame.
  */
 export function SnowSpray({ net, quality, frameRef }) {
-  const capacity = Math.max(140, Math.min(1100, Math.round(300 * (quality?.particles || 1))));
+  const capacity = Math.max(140, Math.min(1400, Math.round(360 * (quality?.particles || 1))));
   const density = quality?.particles || 1;
   const pointsRef = useRef(null);
   const particleState = useRef(null);

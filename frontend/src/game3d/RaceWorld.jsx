@@ -2,6 +2,8 @@ import { memo, useMemo, useRef } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { SkyAndWeather, WeatherParticles } from "./SkyAndWeather.jsx";
+import { SkyEnvironment, MistBanks, SunShafts } from "./Atmosphere.jsx";
+import { PostProcessing, AdaptiveQuality } from "./PostFX.jsx";
 import { TrackWorld } from "./TrackWorld.jsx";
 import { RacerNode } from "./Racers.jsx";
 import { RaceCamera, SnowSpray, SnowTrails } from "./RaceFx.jsx";
@@ -66,28 +68,42 @@ export const RaceCanvas3D = memo(function RaceCanvas3D({
   paused = false,
 }) {
   const frameRef = useRef(null);
-  const fogDensity = map.weather?.fogDensity || 0.0006;
+  const fogDensity = (map.weather?.fogDensity || 0.0006) * (quality.mist === false ? 0.55 : 0.66);
+  // Cooler alpine haze: blend the pale fog swatch toward the zenith blue.
+  const fogColor = useMemo(() => {
+    const base = new THREE.Color(map.sky.fog || "#cbe7ff");
+    const zenith = new THREE.Color(map.sky.top || "#123a66");
+    return `#${base.lerp(zenith, map.weather?.night ? 0.35 : 0.2).getHexString()}`;
+  }, [map]);
   const dpr = typeof window === "undefined" ? 1 : Math.min(quality.dpr, 2);
+  const usingPost = Boolean(quality.postprocessing);
 
   return (
     <Canvas
       className="race-canvas"
       dpr={dpr}
       shadows={quality.shadows ? "soft" : false}
-      gl={{ antialias: quality.antialias, powerPreference: "high-performance", alpha: false }}
+      gl={{
+        antialias: Boolean(quality.antialias) && !usingPost,
+        powerPreference: "high-performance",
+        alpha: false,
+      }}
       camera={{ fov: 62, near: 2, far: 5600, position: [0, 140, 260] }}
       onCreated={({ gl }) => {
         gl.toneMapping = THREE.ACESFilmicToneMapping;
-        gl.toneMappingExposure = 1.06;
+        gl.toneMappingExposure = 0.95;
         gl.outputColorSpace = THREE.SRGBColorSpace;
       }}
     >
       <color attach="background" args={[map.sky.horizon]} />
-      <fogExp2 attach="fog" args={[map.sky.fog, fogDensity]} />
+      <fogExp2 attach="fog" args={[fogColor, fogDensity]} />
       <FrameState net={net} frameRef={frameRef} />
       <RaceCamera net={net} settings={settings} reducedMotion={Boolean(settings.reducedMotion)} />
+      <SkyEnvironment map={map} quality={quality} />
       <TrackWorld map={map} geometry={geometry} quality={quality} />
       <SkyAndWeather map={map} geometry={geometry} quality={quality} />
+      <MistBanks map={map} quality={quality} reducedMotion={Boolean(settings.reducedMotion)} />
+      <SunShafts map={map} quality={quality} />
       <WeatherParticles map={map} geometry={geometry} quality={quality} />
       <RapierWorld
         geometry={geometry}
@@ -101,6 +117,12 @@ export const RaceCanvas3D = memo(function RaceCanvas3D({
       <Racers players={players} playerId={playerId} quality={quality} frameRef={frameRef} />
       <SnowTrails players={players} frameRef={frameRef} />
       <SnowSpray net={net} quality={quality} frameRef={frameRef} />
+      <PostProcessing quality={quality} net={net} map={map} />
+      <AdaptiveQuality
+        baseDpr={dpr}
+        active={Boolean(quality.adaptiveResolution) && !debug}
+        paused={paused}
+      />
       {debug && (
         <PhysicsDebug
           geometry={geometry}

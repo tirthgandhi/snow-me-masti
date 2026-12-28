@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { SHOP_ITEM_BY_ID, SKATER_BY_ID, SKATERS, SLED_BY_ID, SLEDS } from "@snow-me-masti/shared";
+import { pbrMaterial } from "./materials.js";
 
 const SLED_SHAPES = {
   wide: { length: 50, width: 21 },
@@ -9,6 +10,21 @@ const SLED_SHAPES = {
   twin: { length: 52, width: 16.5 },
   standard: { length: 54, width: 15.5 },
   pro: { length: 57, width: 15 },
+};
+
+// Rider IK proportions (in rider-local units, where +X is forward, +Y is up).
+const LEG = {
+  thigh: 3.1,
+  shin: 3.5,
+  hipX: 1.3,
+  hipY: 7.0,
+  hipZ: 3.4,
+  footX: 2.3,
+  footY: 1.9,
+  footZ: 3.4,
+  tuckX: 1.5,
+  tuckY: 4.3,
+  tuckZ: 3.6,
 };
 
 export function resolveRacerLooks(meta) {
@@ -81,7 +97,7 @@ export function createLabelSprite(name, color, isMe) {
   return { sprite, texture, material };
 }
 
-function KindFeatures({ kind, skater }) {
+function KindFeatures({ kind, skater, mats, earRefs, shadows = false }) {
   const dark = "#0b1b33";
   switch (kind) {
     case "fox":
@@ -102,24 +118,26 @@ function KindFeatures({ kind, skater }) {
         </>
       );
     case "bunny":
+      // Articulated long ears: pivots at the base of the head so they can trail
+      // and spring while keeping the pink outer / pale-pink inner identity.
       return (
         <>
-          <mesh position={[-1.2, 8.6, 2.4]} rotation={[0.12, 0, 0.12]}>
-            <capsuleGeometry args={[1.5, 7.4, 3, 8]} />
-            <meshStandardMaterial color={skater.color} roughness={0.7} />
-          </mesh>
-          <mesh position={[-1.2, 8.6, -2.4]} rotation={[-0.12, 0, 0.12]}>
-            <capsuleGeometry args={[1.5, 7.4, 3, 8]} />
-            <meshStandardMaterial color={skater.color} roughness={0.7} />
-          </mesh>
-          <mesh position={[1.6, 9, 2.4]} scale={[0.45, 0.82, 0.45]}>
-            <capsuleGeometry args={[1.5, 7.4, 3, 8]} />
-            <meshStandardMaterial color={skater.accent} roughness={0.7} />
-          </mesh>
-          <mesh position={[1.6, 9, -2.4]} scale={[0.45, 0.82, 0.45]}>
-            <capsuleGeometry args={[1.5, 7.4, 3, 8]} />
-            <meshStandardMaterial color={skater.accent} roughness={0.7} />
-          </mesh>
+          <group ref={earRefs?.left} position={[-1.8, 3.6, 2.4]} rotation={[0.12, 0, 0.12]}>
+            <mesh position={[0.6, 5.0, 0]} castShadow={shadows} material={mats?.fur}>
+              <capsuleGeometry args={[1.5, 7.4, 3, 8]} />
+            </mesh>
+            <mesh position={[3.4, 5.4, 0]} scale={[0.45, 0.82, 0.45]} material={mats?.accent}>
+              <capsuleGeometry args={[1.5, 7.4, 3, 8]} />
+            </mesh>
+          </group>
+          <group ref={earRefs?.right} position={[-1.8, 3.6, -2.4]} rotation={[-0.12, 0, 0.12]}>
+            <mesh position={[0.6, 5.0, 0]} castShadow={shadows} material={mats?.fur}>
+              <capsuleGeometry args={[1.5, 7.4, 3, 8]} />
+            </mesh>
+            <mesh position={[3.4, 5.4, 0]} scale={[0.45, 0.82, 0.45]} material={mats?.accent}>
+              <capsuleGeometry args={[1.5, 7.4, 3, 8]} />
+            </mesh>
+          </group>
         </>
       );
     case "bear":
@@ -237,18 +255,16 @@ function KindFeatures({ kind, skater }) {
   }
 }
 
-function Accessory({ accessory, looks }) {
+function Accessory({ accessory, looks, scarfRef, shadows = false, mats }) {
   if (!accessory) return null;
   if (accessory.kind === "scarf") {
     return (
-      <group>
-        <mesh position={[-9, 16.2, 0]} rotation={[0, 0, 0.08]}>
+      <group ref={scarfRef}>
+        <mesh position={[-9, 16.2, 0]} rotation={[0, 0, 0.08]} castShadow={shadows} material={mats?.scarf}>
           <boxGeometry args={[20, 1.6, 3.4]} />
-          <meshStandardMaterial color={accessory.colors.primary} roughness={0.8} />
         </mesh>
-        <mesh position={[-21, 17.6, 0]} rotation={[0, 0, -0.15]}>
+        <mesh position={[-21, 17.6, 0]} rotation={[0, 0, -0.15]} castShadow={shadows} material={mats?.scarfTail}>
           <boxGeometry args={[12, 1.4, 2.8]} />
-          <meshStandardMaterial color={accessory.colors.secondary} roughness={0.8} />
         </mesh>
       </group>
     );
@@ -256,9 +272,8 @@ function Accessory({ accessory, looks }) {
   if (accessory.kind === "pack") {
     return (
       <group position={[-5.6, 13.6, 0]}>
-        <mesh>
+        <mesh material={mats?.pack}>
           <boxGeometry args={[4.6, 8.4, 6.6]} />
-          <meshStandardMaterial color={accessory.colors.primary} roughness={0.4} metalness={0.5} />
         </mesh>
         <mesh position={[0, 0.5, 3.5]}>
           <boxGeometry args={[3, 4, 0.5]} />
@@ -289,6 +304,47 @@ function Accessory({ accessory, looks }) {
   return null;
 }
 
+// ---------- IK scratch (module-level, reused sequentially each frame) ----------
+
+const _ikHip = new THREE.Vector3();
+const _ikFoot = new THREE.Vector3();
+const _ikDir = new THREE.Vector3();
+const _ikPole = new THREE.Vector3();
+const _ikKnee = new THREE.Vector3();
+const _ikBone = new THREE.Vector3();
+const _ikQuat = new THREE.Quaternion();
+const _ikDown = new THREE.Vector3(0, -1, 0);
+
+/** Analytic two-bone IK. Bones extend along local -Y from their origin. */
+function solveLegIK(thigh, shin, hip, foot, pole, l1, l2) {
+  if (!thigh || !shin) return;
+  _ikDir.subVectors(foot, hip);
+  const rawDist = _ikDir.length();
+  if (rawDist > 1e-5) _ikDir.multiplyScalar(1 / rawDist);
+  else _ikDir.set(0, -1, 0);
+  const dist = Math.max(0.08, Math.min(l1 + l2 - 0.03, rawDist));
+  const a = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist);
+  const h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+  _ikPole.copy(pole).addScaledVector(_ikDir, -pole.dot(_ikDir));
+  if (_ikPole.lengthSq() < 1e-5) _ikPole.set(1, 0, 0).addScaledVector(_ikDir, -_ikDir.x);
+  _ikPole.normalize();
+  _ikKnee.copy(hip).addScaledVector(_ikDir, a).addScaledVector(_ikPole, h);
+
+  thigh.position.copy(hip);
+  _ikBone.subVectors(_ikKnee, hip).normalize();
+  _ikQuat.setFromUnitVectors(_ikDown, _ikBone);
+  thigh.quaternion.copy(_ikQuat);
+
+  shin.position.copy(_ikKnee);
+  _ikBone.subVectors(foot, _ikKnee).normalize();
+  _ikQuat.setFromUnitVectors(_ikDown, _ikBone);
+  shin.quaternion.copy(_ikQuat);
+}
+
+function dampAngle(current, target, lambda, dt) {
+  return current + (target - current) * (1 - Math.exp(-lambda * dt));
+}
+
 function RacerModel({ meta, quality, frameRef }) {
   const isMe = Boolean(meta.isMe);
   const looks = useMemo(() => resolveRacerLooks(meta), [meta]);
@@ -301,14 +357,97 @@ function RacerModel({ meta, quality, frameRef }) {
   // Rider hierarchy refs animated every frame.
   const bodyRef = useRef(null);
   const riderRef = useRef(null);
+  const hipsRef = useRef(null);
   const armLRef = useRef(null);
   const armRRef = useRef(null);
   const jetLRef = useRef(null);
   const jetRRef = useRef(null);
-  const packRef = useRef(null);
   const scarfRef = useRef(null);
   const ringRef = useRef(null);
-  const flameRefs = useRef([]);
+  const headRef = useRef(null);
+  const earLRef = useRef(null);
+  const earRRef = useRef(null);
+  const thighLRef = useRef(null);
+  const thighRRef = useRef(null);
+  const shinLRef = useRef(null);
+  const shinRRef = useRef(null);
+  const footLRef = useRef(null);
+  const footRRef = useRef(null);
+
+  // Smooth animation state (per racer, no React re-renders).
+  const animRef = useRef({
+    crouch: 0.5,
+    air: 0,
+    crash: 0,
+    headYaw: 0,
+    wasAir: false,
+    landT: 0,
+    armL: { x: -0.22, z: -1.18 },
+    armR: { x: 0.22, z: -1.18 },
+    earL: { x: 0, vx: 0, z: 0, vz: 0 },
+    earR: { x: 0, vx: 0, z: 0, vz: 0 },
+    footL: new THREE.Vector3(LEG.footX, LEG.footY, LEG.footZ),
+    footR: new THREE.Vector3(LEG.footX, LEG.footY, -LEG.footZ),
+  });
+
+  // PBR character materials (cached per colour combination by materials.js).
+  const mats = useMemo(() => ({
+    fur: pbrMaterial("fur", {
+      color: skater.color, roughness: 1, metalness: 0, repeatX: 1, repeatY: 1,
+      aoMapIntensity: 0.45, normalScale: 0.5, envMapIntensity: 0.35,
+    }),
+    accent: pbrMaterial("fur", {
+      color: skater.accent, roughness: 1, metalness: 0, repeatX: 1, repeatY: 1,
+      aoMapIntensity: 0.42, normalScale: 0.5, envMapIntensity: 0.35,
+    }),
+    jacket: pbrMaterial("fabric", {
+      color: outfit.primary, roughness: 1, metalness: 0, repeatX: 2, repeatY: 2,
+      aoMapIntensity: 0.5, normalScale: 0.5, envMapIntensity: 0.4,
+    }),
+    trim: pbrMaterial("fabric", {
+      color: outfit.secondary, roughness: 1, metalness: 0, repeatX: 2, repeatY: 2,
+      aoMapIntensity: 0.5, normalScale: 0.4, envMapIntensity: 0.5,
+    }),
+    dark: pbrMaterial("fabric", {
+      color: "#0f172a", roughness: 1, metalness: 0, repeatX: 2, repeatY: 2,
+      aoMapIntensity: 0.5, normalScale: 0.3, envMapIntensity: 0.25,
+    }),
+    helmet: pbrMaterial("ice", {
+      color: helmet.primary, roughness: 1, metalness: 1, repeatX: 1, repeatY: 1,
+      aoMapIntensity: 0.5, normalScale: 0.4, envMapIntensity: 1.1,
+    }),
+    deck: pbrMaterial("deck", {
+      color: deck.primary, roughness: 1, metalness: 1, physical: true,
+      clearcoat: 1, clearcoatRoughness: 0.16, repeatX: 2, repeatY: 1,
+      aoMapIntensity: 0.5, normalScale: 0.6, envMapIntensity: 1.15,
+    }),
+    deckTrim: pbrMaterial("ice", {
+      color: deck.secondary, roughness: 1, metalness: 1, repeatX: 1, repeatY: 1,
+      aoMapIntensity: 0.5, normalScale: 0.5, envMapIntensity: 1.0,
+    }),
+    scarf: pbrMaterial("fabric", {
+      color: accessory?.colors?.primary || outfit.secondary, roughness: 1, metalness: 0,
+      repeatX: 3, repeatY: 1, aoMapIntensity: 0.5, normalScale: 0.6, envMapIntensity: 0.4,
+    }),
+    scarfTail: pbrMaterial("fabric", {
+      color: accessory?.colors?.secondary || outfit.glow, roughness: 1, metalness: 0,
+      repeatX: 3, repeatY: 1, aoMapIntensity: 0.5, normalScale: 0.6, envMapIntensity: 0.4,
+    }),
+    pack: pbrMaterial("fabric", {
+      color: accessory?.colors?.primary || outfit.primary, roughness: 1, metalness: 0,
+      repeatX: 2, repeatY: 2, aoMapIntensity: 0.5, normalScale: 0.5, envMapIntensity: 0.4,
+    }),
+  }), [skater.color, skater.accent, outfit.primary, outfit.secondary, outfit.glow, helmet.primary, deck.primary, deck.secondary, accessory]);
+
+  // Leg bone geometries: origin at the joint, extending along -Y by bone length.
+  const legGeometries = useMemo(() => ({
+    thigh: new THREE.CapsuleGeometry(1.55, 0, 3, 8).translate(0, -LEG.thigh / 2, 0),
+    shin: new THREE.CapsuleGeometry(1.45, 0.6, 3, 8).translate(0, -(0.6 + 2 * 1.45) / 2, 0),
+  }), []);
+  useEffect(() => () => {
+    legGeometries.thigh.dispose();
+    legGeometries.shin.dispose();
+  }, [legGeometries]);
 
   const { sprite, texture, material } = useMemo(
     () => createLabelSprite(meta.name, skater.color, isMe),
@@ -319,11 +458,14 @@ function RacerModel({ meta, quality, frameRef }) {
     material.dispose();
   }, [texture, material]);
 
-  useFrame((state) => {
+  const baseRiderY = topY + 0.8;
+
+  useFrame((state, delta) => {
     const body = bodyRef.current;
     if (!body) return;
     const rider = riderRef.current;
     const time = state.clock.elapsedTime;
+    const dt = Math.min(0.05, delta);
     const data = frameRef?.current?.get(meta.id) || null;
     if (!data) {
       body.visible = false;
@@ -332,22 +474,54 @@ function RacerModel({ meta, quality, frameRef }) {
     }
     body.visible = true;
     sprite.visible = !isMe;
-    sprite.position.set(data.x, data.worldY + 42, data.z);
+    sprite.position.set(data.x, data.worldY + 48, data.z);
 
     body.position.set(data.x, data.worldY + 1.6, data.z);
-    const speedRatio = Math.max(0, Math.min(1.2, Math.abs(data.speed) / 380));
-    const boosting = data.boosting;
-    const finished = data.finished;
-
-    const roll = -data.slip * 0.65 - (Number(data.lean) || 0) * 0.65;
-    const airPitch = data.airborne
-      ? Math.max(-0.34, Math.min(0.34, (Number(data.vy) || 0) * 0.00085))
-      : Math.max(-0.22, Math.min(0.22, (Number(data.slopeAngle) || 0) * 0.45));
-    const wobble = (Number(data.wobble) || 0) * Math.sin(time * 22 + meta.seatNumber) * 0.28;
+    const speedRatio = Math.max(0, Math.min(1.25, Math.abs(data.speed) / 380));
+    const boosting = Boolean(data.boosting);
+    const finished = Boolean(data.finished);
+    const drifting = Boolean(data.drifting);
     const crashed = Boolean(data.crashed);
     const recovering = (Number(data.recoveryMs) || 0) > 0;
     const compression = Math.max(0, Math.min(1, Number(data.compression) || 0));
-    let yaw = -data.heading - data.slip * 0.82;
+    const slip = Number(data.slip) || 0;
+    const lean = Number(data.lean) || 0;
+    const animation = animRef.current;
+
+    // Smooth state transitions.
+    const airTarget = data.airborne ? 1 : 0;
+    const crashTarget = crashed ? 1 : 0;
+    animation.air += (airTarget - animation.air) * (1 - Math.exp(-10 * dt));
+    animation.crash += (crashTarget - animation.crash) * (1 - Math.exp(-8 * dt));
+    if (animation.wasAir && !data.airborne) {
+      animation.landT = 0.26;
+      animation.earL.vz += 2.6;
+      animation.earR.vz += 2.6;
+      animation.earL.vx += -1.1;
+      animation.earR.vx += 1.1;
+    }
+    animation.wasAir = Boolean(data.airborne);
+    animation.landT = Math.max(0, animation.landT - dt);
+    const landPulse = animation.landT > 0 ? animation.landT / 0.26 : 0;
+
+    const crouchTarget = Math.max(
+      0,
+      Math.min(
+        2.8,
+        0.55
+          + (drifting ? 0.6 : 0)
+          + (boosting ? 0.65 : 0)
+          + Math.min(1, speedRatio) * 0.25
+          + compression * 1.5
+          + landPulse * 0.85
+          - animation.air * 1.15
+          + Math.sin(time * 2.1 + meta.seatNumber) * 0.05,
+      ),
+    );
+    animation.crouch += (crouchTarget - animation.crouch) * (1 - Math.exp(-9 * dt));
+    const drop = animation.crouch;
+
+    let yaw = -data.heading - slip * 0.82;
     let bounce = 0;
     let crashRoll = 0;
     if (crashed) {
@@ -363,32 +537,138 @@ function RacerModel({ meta, quality, frameRef }) {
         bounce = Math.abs(Math.sin(time * 6)) * 2.2;
       }
     }
+    const airPitch = data.airborne
+      ? Math.max(-0.34, Math.min(0.34, (Number(data.vy) || 0) * 0.00085))
+      : Math.max(-0.22, Math.min(0.22, (Number(data.slopeAngle) || 0) * 0.45));
     body.rotation.set(0, yaw, airPitch);
     // Subtle recovery blink cue during brief post-crash invulnerability.
     if (recovering && !crashed) {
       body.visible = Math.floor(time * 14) % 2 === 0;
     }
+
+    const roll = -slip * 0.65 - lean * 0.65;
+    const wobble = (Number(data.wobble) || 0) * Math.sin(time * 22 + meta.seatNumber) * 0.28;
     // Root group has no X rotation; roll is applied to the inner `rider` group
     // which contains both the deck and the rider.
     if (rider) {
       rider.rotation.x = roll + wobble + crashRoll;
-      const baseCrouch = data.drifting ? 0.82 : boosting ? 0.88 : data.airborne ? 0.94 : 1;
-      const crouch = baseCrouch * (1 - compression * 0.16);
       const victoryScale = finished ? 1 + Math.sin(time * 6) * 0.03 : 1;
-      rider.scale.set(1, crouch * victoryScale, 1);
-      rider.rotation.z = crashed ? crashRoll * 0.45 : boosting ? -0.09 : data.drifting ? -0.04 : 0;
-      rider.position.y = bounce - (1 - crouch) * 2.4;
+      rider.scale.set(1, (1 - Math.min(0.07, drop * 0.022)) * victoryScale, 1);
+      rider.rotation.z = crashed ? crashRoll * 0.45 : boosting ? -0.09 : drifting ? -0.04 : 0;
+      rider.position.y = bounce - compression * 0.7;
     }
 
-    // Arms: ride pose, raise in victory animations.
+    // ---------- upper-body crouch blend (hips group carries torso/arms/head) ----------
+    const hips = hipsRef.current;
+    if (hips) {
+      hips.position.set(-4.6, baseRiderY - drop, 0);
+      const leanInto = drop * 0.072 + (boosting ? 0.1 : 0) + (drifting ? 0.04 : 0);
+      hips.rotation.z = -(0.02 + leanInto) * (1 - animation.crash * 0.45);
+      hips.rotation.y = Math.max(-0.35, Math.min(0.35, slip * 0.55)) * (1 - animation.crash);
+      hips.rotation.x = Math.max(-0.2, Math.min(0.2, -roll * 0.22));
+    }
+
+    // ---------- IK legs with feet planted on the bindings ----------
+    const thighL = thighLRef.current;
+    const thighR = thighRRef.current;
+    const shinL = shinLRef.current;
+    const shinR = shinRRef.current;
+    const footL = footLRef.current;
+    const footR = footRRef.current;
+    if (thighL && thighR && shinL && shinR && footL && footR) {
+      const sway = Math.max(-0.5, Math.min(0.5, slip * 0.8)) + Math.sin(time * 3.1 + meta.seatNumber) * 0.05 * speedRatio;
+      const air = animation.air;
+      const crash = animation.crash;
+      const footPitch = (data.airborne ? -0.28 : 0.06) * air + Math.sin(time * 9 + meta.seatNumber) * 0.04 * speedRatio;
+      for (let sideIndex = 0; sideIndex < 2; sideIndex += 1) {
+        const side = sideIndex === 0 ? 1 : -1;
+        const target = side === 1 ? animation.footL : animation.footR;
+        // Planted target; shifts weight laterally with slip.
+        let tx = LEG.footX;
+        let ty = LEG.footY;
+        let tz = side * LEG.footZ - sway;
+        // Airborne tuck toward the deck.
+        const flutter = Math.sin(time * 7 + side * 1.7 + meta.seatNumber) * 0.18 * air;
+        tx += (LEG.tuckX - tx) * air + flutter * 0.6;
+        ty += (LEG.tuckY + Math.sin(time * 8 + side) * 0.25 - ty) * air;
+        tz = tz + (side * LEG.tuckZ - tz) * air;
+        // Crash flail.
+        if (crash > 0.001) {
+          tx += (LEG.footX + Math.sin(time * 17 + side * 2.1) * 2.0 - tx) * crash;
+          ty += (3.6 + Math.sin(time * 13 + side * 1.4) * 1.9 - ty) * crash;
+          tz += side * 0.45 * crash;
+        }
+        // Landing splay absorbs the impact for a quarter second.
+        tz += side * landPulse * 0.35;
+        ty -= landPulse * 0.35;
+        // Smooth toward target (fast, but blocks foot popping on state changes).
+        target.x += (tx - target.x) * (1 - Math.exp(-18 * dt));
+        target.y += (ty - target.y) * (1 - Math.exp(-18 * dt));
+        target.z += (tz - target.z) * (1 - Math.exp(-18 * dt));
+
+        _ikHip.set(LEG.hipX, LEG.hipY - drop, side * LEG.hipZ);
+        _ikPole.set(1, 0.15, side * 0.32);
+        const thigh = side === 1 ? thighL : thighR;
+        const shin = side === 1 ? shinL : shinR;
+        solveLegIK(thigh, shin, _ikHip, target, _ikPole, LEG.thigh, LEG.shin);
+        const foot = side === 1 ? footL : footR;
+        foot.position.copy(target);
+        foot.rotation.set(Math.sin(time * 5 + side) * 0.03 * speedRatio - footPitch, side * 0.06, -0.04 + footPitch * 0.5);
+      }
+    }
+
+    // ---------- head + bunny ear spring sway ----------
+    const head = headRef.current;
+    if (head) {
+      const yawTarget = Math.max(-0.35, Math.min(0.35, -slip * 0.7));
+      animation.headYaw = dampAngle(animation.headYaw, yawTarget, 6, dt);
+      head.position.set(3.4 + drop * 0.05, 22.2, 0);
+      head.rotation.set(
+        Math.sin(time * 1.7 + meta.seatNumber) * 0.03 + animation.air * 0.08 + landPulse * 0.1,
+        animation.headYaw,
+        -drop * 0.05 + Math.sin(time * 2.3 + meta.seatNumber) * 0.025,
+      );
+    }
+    for (let sideIndex = 0; sideIndex < 2; sideIndex += 1) {
+      const side = sideIndex === 0 ? 1 : -1;
+      const ear = side === 1 ? earLRef.current : earRRef.current;
+      const spring = side === 1 ? animation.earL : animation.earR;
+      const targetX =
+        Math.sin(time * 2.4 + side * 0.8) * 0.035
+        + slip * 0.4
+        + (drifting ? 0.08 : 0)
+        + (crashed ? Math.sin(time * 15 + side) * 0.22 : 0);
+      const targetZ =
+        0.04
+        + speedRatio * 0.3
+        + animation.air * 0.22
+        + drop * 0.035
+        + landPulse * 0.12;
+      // Damped spring (stiffness 115, damping 12) for lag + overshoot.
+      spring.vx += ((targetX - spring.x) * 115 - spring.vx * 12) * dt;
+      spring.x = Math.max(-0.6, Math.min(0.6, spring.x + spring.vx * dt));
+      spring.vz += ((targetZ - spring.z) * 115 - spring.vz * 12) * dt;
+      spring.z = Math.max(-0.65, Math.min(0.65, spring.z + spring.vz * dt));
+      if (ear) {
+        ear.rotation.x = side * 0.12 + spring.x;
+        ear.rotation.z = 0.12 + spring.z;
+      }
+    }
+
+    // ---------- arms: smoothed pose blending (ride / drift / boost / victory / crash) ----------
     const armL = armLRef.current;
     const armR = armRRef.current;
     if (armL && armR) {
-      let lz = -1.18;
-      let rz = -1.18;
       let lx = -0.22;
+      let lz = -1.18;
       let rx = 0.22;
-      if (finished) {
+      let rz = -1.18;
+      if (crashed) {
+        lz = -2.1 + Math.sin(time * 13) * 0.45;
+        rz = -2.1 - Math.sin(time * 13) * 0.45;
+        lx = -0.5;
+        rx = 0.5;
+      } else if (finished) {
         const kind = victory.kind;
         if (kind === "salute") {
           lz = -2.72 + Math.sin(time * 5) * 0.08;
@@ -410,29 +690,44 @@ function RacerModel({ meta, quality, frameRef }) {
           lx = -0.6;
           rx = 0.6;
         }
-      } else if (data.drifting) {
-        lz = -1.05;
-        rz = -1.34;
+      } else {
+        const pump = Math.sin(time * 3.4 + meta.seatNumber) * 0.04;
+        if (drifting) {
+          lz = -1.0 + pump;
+          rz = -1.42 - pump;
+        }
+        if (boosting) {
+          lz = -0.92 + Math.sin(time * 21) * 0.03;
+          rz = -0.92 - Math.sin(time * 21) * 0.03;
+          lx = -0.36;
+          rx = 0.36;
+        } else if (animation.air > 0.4) {
+          lz = -1.55;
+          rz = -1.55;
+          lx = -0.05;
+          rx = 0.05;
+        }
+        lz += drop * 0.03;
+        rz -= drop * 0.03;
       }
-      armL.rotation.set(lx, 0, lz);
-      armR.rotation.set(rx, 0, rz);
+      const armDamp = 1 - Math.exp(-(finished || crashed ? 7 : 11) * dt);
+      animation.armL.x += (lx - animation.armL.x) * armDamp;
+      animation.armL.z += (lz - animation.armL.z) * armDamp;
+      animation.armR.x += (rx - animation.armR.x) * armDamp;
+      animation.armR.z += (rz - animation.armR.z) * armDamp;
+      armL.rotation.set(animation.armL.x, 0, animation.armL.z);
+      armR.rotation.set(animation.armR.x, 0, animation.armR.z);
     }
 
-    // Boost jets + pack flames.
+    // ---------- boost jets, scarf and victory ring ----------
     const jetScale = boosting ? 1.15 + Math.sin(time * 34) * 0.22 : 0.001;
     if (jetLRef.current) jetLRef.current.scale.set(1, jetScale, 1);
     if (jetRRef.current) jetRRef.current.scale.set(1, jetScale, 1);
-    for (const flame of flameRefs.current) {
-      if (!flame) continue;
-      flame.scale.setScalar(boosting ? 1 + Math.sin(time * 28 + flame.id) * 0.25 : 0.55 + Math.sin(time * 9) * 0.08);
-    }
-    if (packRef.current) packRef.current.visible = Boolean(accessory);
     if (scarfRef.current) {
       scarfRef.current.rotation.y = Math.sin(time * (4 + speedRatio * 9)) * (0.12 + speedRatio * 0.25);
-      scarfRef.current.rotation.z = Math.sin(time * (3 + speedRatio * 6)) * 0.08 - speedRatio * 0.12;
+      scarfRef.current.rotation.z = Math.sin(time * (3 + speedRatio * 6)) * 0.08 - speedRatio * 0.12 - animation.air * 0.1;
     }
 
-    // Victory snow ring for `snow-burst`.
     const ring = ringRef.current;
     if (ring) {
       if (finished && victory.kind === "burst") {
@@ -461,14 +756,12 @@ function RacerModel({ meta, quality, frameRef }) {
       <group ref={bodyRef} visible={false}>
         <group ref={riderRef}>
           {/* Sled deck (capsule pill laid along +X) */}
-          <mesh rotation={[0, 0, Math.PI / 2]} scale={[0.26, 1, 1]} castShadow={shadows} receiveShadow={shadows}>
+          <mesh rotation={[0, 0, Math.PI / 2]} scale={[0.26, 1, 1]} castShadow={shadows} receiveShadow={shadows} material={mats.deck}>
             <capsuleGeometry args={[width / 2, Math.max(4, length - width), 5, 14]} />
-            <meshStandardMaterial color={deck.primary} roughness={0.32} metalness={0.38} />
           </mesh>
           {/* Team stripe on top */}
-          <mesh position={[0, topY + 0.28, 0]} castShadow={shadows}>
+          <mesh position={[0, topY + 0.28, 0]} castShadow={shadows} material={mats.deckTrim}>
             <boxGeometry args={[length * 0.68, 0.6, width * 0.24]} />
-            <meshStandardMaterial color={deck.secondary} roughness={0.4} metalness={0.2} />
           </mesh>
           {/* Glowing side rails */}
           <mesh position={[0, topY * 0.25, width * 0.44]}>
@@ -481,15 +774,13 @@ function RacerModel({ meta, quality, frameRef }) {
           </mesh>
           {/* Bindings */}
           {[-5.4, 6.4].map((x) => (
-            <mesh key={x} position={[x, topY + 0.8, 0]} castShadow={shadows}>
+            <mesh key={x} position={[x, topY + 0.8, 0]} castShadow={shadows} material={mats.dark}>
               <boxGeometry args={[3.8, 1.5, width * 0.7]} />
-              <meshStandardMaterial color="#0f172a" roughness={0.6} />
             </mesh>
           ))}
           {/* Rear fin */}
-          <mesh position={[-length * 0.42, 0, 0]} rotation={[0, 0, -0.25]}>
+          <mesh position={[-length * 0.42, 0, 0]} rotation={[0, 0, -0.25]} material={mats.deckTrim}>
             <boxGeometry args={[6, 2.6, 1.1]} />
-            <meshStandardMaterial color={deck.secondary} roughness={0.4} metalness={0.4} />
           </mesh>
 
           {/* Boost jets */}
@@ -502,65 +793,72 @@ function RacerModel({ meta, quality, frameRef }) {
             <meshBasicMaterial color={deck.glow} transparent opacity={0.85} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
           </mesh>
 
-          {/* Rider */}
-          <group position={[-4.6, topY + 0.8, 0]}>
-            {/* Boots + legs */}
-            <mesh position={[2.2, 2.2, 3.4]} rotation={[0, 0, -0.4]} castShadow={shadows}>
-              <capsuleGeometry args={[1.9, 5.6, 3, 8]} />
-              <meshStandardMaterial color="#0f172a" roughness={0.75} />
-            </mesh>
-            <mesh position={[2.2, 2.2, -3.4]} rotation={[0, 0, -0.4]} castShadow={shadows}>
-              <capsuleGeometry args={[1.9, 5.6, 3, 8]} />
-              <meshStandardMaterial color="#0f172a" roughness={0.75} />
-            </mesh>
+          {/* IK legs (bones extend from each joint toward the next) */}
+          <group position={[-4.6, baseRiderY, 0]}>
+            <mesh ref={thighLRef} geometry={legGeometries.thigh} castShadow={shadows} material={mats.dark} />
+            <mesh ref={thighRRef} geometry={legGeometries.thigh} castShadow={shadows} material={mats.dark} />
+            <mesh ref={shinLRef} geometry={legGeometries.shin} castShadow={shadows} material={mats.dark} />
+            <mesh ref={shinRRef} geometry={legGeometries.shin} castShadow={shadows} material={mats.dark} />
+            {/* Boots stay planted on the deck bindings */}
+            <group ref={footLRef} position={[LEG.footX, LEG.footY, LEG.footZ]}>
+              <mesh position={[0.45, -0.35, 0]} rotation={[0, 0, Math.PI / 2]} castShadow={shadows} material={mats.dark}>
+                <capsuleGeometry args={[1.5, 1.7, 3, 10]} />
+              </mesh>
+              <mesh position={[0, 0.45, 0]} material={mats.trim}>
+                <boxGeometry args={[2.6, 0.9, 3.3]} />
+              </mesh>
+            </group>
+            <group ref={footRRef} position={[LEG.footX, LEG.footY, -LEG.footZ]}>
+              <mesh position={[0.45, -0.35, 0]} rotation={[0, 0, Math.PI / 2]} castShadow={shadows} material={mats.dark}>
+                <capsuleGeometry args={[1.5, 1.7, 3, 10]} />
+              </mesh>
+              <mesh position={[0, 0.45, 0]} material={mats.trim}>
+                <boxGeometry args={[2.6, 0.9, 3.3]} />
+              </mesh>
+            </group>
+          </group>
+
+          {/* Rider upper body: torso, arms, head. Lowers and leans as one unit. */}
+          <group ref={hipsRef} position={[-4.6, baseRiderY, 0]}>
             {/* Torso */}
-            <mesh position={[1.4, 11.2, 0]} rotation={[0, 0, -0.34]} castShadow={shadows}>
+            <mesh position={[1.4, 11.2, 0]} rotation={[0, 0, -0.34]} castShadow={shadows} material={mats.jacket}>
               <capsuleGeometry args={[4.5, 7.4, 4, 10]} />
-              <meshStandardMaterial color={outfit.primary} roughness={0.72} />
             </mesh>
             {/* Chest bib in secondary team colour */}
-            <mesh position={[4.3, 11.5, 0]} rotation={[0, 0, -0.34]}>
+            <mesh position={[4.3, 11.5, 0]} rotation={[0, 0, -0.34]} material={mats.trim}>
               <boxGeometry args={[1.1, 7, 4.8]} />
-              <meshStandardMaterial color={outfit.secondary} roughness={0.5} emissive={outfit.glow} emissiveIntensity={0.25} />
             </mesh>
             {/* Collar */}
-            <mesh position={[2.3, 17.6, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <mesh position={[2.3, 17.6, 0]} rotation={[Math.PI / 2, 0, 0]} material={mats.trim}>
               <torusGeometry args={[3.9, 1.25, 8, 14]} />
-              <meshStandardMaterial color={outfit.secondary} roughness={0.6} />
             </mesh>
 
             {/* Arms (pivot at shoulders, capsule hangs along -Y) */}
             <group ref={armLRef} position={[2.4, 16.6, 5.6]} rotation={[-0.22, 0, -1.18]}>
-              <mesh position={[0, -5.4, 0]} castShadow={shadows}>
+              <mesh position={[0, -5.4, 0]} castShadow={shadows} material={mats.jacket}>
                 <capsuleGeometry args={[1.6, 7.2, 3, 8]} />
-                <meshStandardMaterial color={outfit.primary} roughness={0.7} />
               </mesh>
-              <mesh position={[0, -10.4, 0]}>
+              <mesh position={[0, -10.4, 0]} material={mats.dark}>
                 <sphereGeometry args={[2.1, 10, 8]} />
-                <meshStandardMaterial color="#0f172a" roughness={0.7} />
               </mesh>
             </group>
             <group ref={armRRef} position={[2.4, 16.6, -5.6]} rotation={[0.22, 0, -1.18]}>
-              <mesh position={[0, -5.4, 0]} castShadow={shadows}>
+              <mesh position={[0, -5.4, 0]} castShadow={shadows} material={mats.jacket}>
                 <capsuleGeometry args={[1.6, 7.2, 3, 8]} />
-                <meshStandardMaterial color={outfit.primary} roughness={0.7} />
               </mesh>
-              <mesh position={[0, -10.4, 0]}>
+              <mesh position={[0, -10.4, 0]} material={mats.dark}>
                 <sphereGeometry args={[2.1, 10, 8]} />
-                <meshStandardMaterial color="#0f172a" roughness={0.7} />
               </mesh>
             </group>
 
             {/* Head + hood + helmet + skater-specific features */}
-            <group position={[3.4, 22.2, 0]}>
-              <mesh castShadow={shadows}>
+            <group ref={headRef} position={[3.4, 22.2, 0]}>
+              <mesh castShadow={shadows} material={mats.fur}>
                 <sphereGeometry args={[5.3, 16, 12]} />
-                <meshStandardMaterial color={skater.color} roughness={0.62} />
               </mesh>
               {/* Helmet shell (upper hemisphere) */}
-              <mesh position={[-0.4, 0.5, 0]} scale={[1, 0.86, 1]} castShadow={shadows}>
+              <mesh position={[-0.4, 0.5, 0]} scale={[1, 0.86, 1]} castShadow={shadows} material={mats.helmet}>
                 <sphereGeometry args={[5.8, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55]} />
-                <meshStandardMaterial color={helmet.primary} roughness={0.3} metalness={0.35} side={THREE.DoubleSide} />
               </mesh>
               {/* Visor / goggles */}
               <mesh position={[4.5, 0.4, 0]}>
@@ -572,10 +870,16 @@ function RacerModel({ meta, quality, frameRef }) {
                 <torusGeometry args={[5.62, 0.5, 6, 20]} />
                 <meshStandardMaterial color="#0f172a" roughness={0.6} />
               </mesh>
-              <KindFeatures kind={skater.kind} skater={skater} />
+              <KindFeatures
+                kind={skater.kind}
+                skater={skater}
+                mats={mats}
+                earRefs={{ left: earLRef, right: earRRef }}
+                shadows={shadows}
+              />
             </group>
 
-            <Accessory accessory={accessory} looks={looks} />
+            <Accessory accessory={accessory} looks={looks} scarfRef={scarfRef} shadows={shadows} mats={mats} />
           </group>
 
           {/* Snow burst ring (victory) */}

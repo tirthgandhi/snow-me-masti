@@ -408,6 +408,11 @@ class GameAudio {
 
     const wind = makeNoiseLoop("lowpass", 420, 0.6);
     const carve = makeNoiseLoop("bandpass", 2100, 1.2);
+    // Spatial layers: gust swells, rival proximity whoosh, plaza crowd, ice hiss.
+    const gust = makeNoiseLoop("bandpass", 520, 0.55);
+    const rival = makeNoiseLoop("bandpass", 1650, 1.8);
+    const crowd = makeNoiseLoop("bandpass", 760, 0.45);
+    const ice = makeNoiseLoop("highpass", 5200, 0.7);
     const boostOsc = ctx.createOscillator();
     const boostFilter = ctx.createBiquadFilter();
     const boostGain = ctx.createGain();
@@ -420,7 +425,7 @@ class GameAudio {
     boostOsc.connect(boostFilter).connect(boostGain).connect(this.sfxBus);
     boostOsc.start();
 
-    this.ride = { wind, carve, boostOsc, boostFilter, boostGain };
+    this.ride = { wind, carve, gust, rival, crowd, ice, boostOsc, boostFilter, boostGain };
     return {
       update: (state) => this.updateRide(state),
       stop: () => this.stopRide(),
@@ -430,34 +435,71 @@ class GameAudio {
   updateRide(state = {}) {
     if (!this.ride || !this.ctx) return;
     const t = this.ctx.currentTime;
+    const playing = this.ctx.state === "running";
     const speedRatio = Math.max(0, Math.min(1.35, (Number(state.speed) || 0) / 370));
     const grounded = !state.airborne;
-    const windTarget = this.ctx.state === "running" ? speedRatio ** 1.5 * 0.4 : 0;
+    const windTarget = playing ? speedRatio ** 1.5 * 0.4 : 0;
     this.ride.wind.gain.gain.setTargetAtTime(windTarget, t, 0.08);
     this.ride.wind.filter.frequency.setTargetAtTime(260 + speedRatio * 950, t, 0.1);
 
     const carveAmount = grounded
       ? Math.min(1, Math.abs(Number(state.slip) || 0) * 1.8 + (state.drifting ? 0.55 : 0.06))
       : 0;
-    const carveTarget = this.ctx.state === "running" ? carveAmount * (0.12 + speedRatio * 0.32) : 0;
+    const carveTarget = playing ? carveAmount * (0.12 + speedRatio * 0.32) : 0;
     this.ride.carve.gain.gain.setTargetAtTime(carveTarget, t, 0.06);
     this.ride.carve.filter.frequency.setTargetAtTime(1400 + speedRatio * 1900 + (state.drifting ? 500 : 0), t, 0.08);
 
-    const boostTarget = this.ctx.state === "running" ? (state.boosting ? 0.17 : 0) : 0;
+    const boostTarget = playing ? (state.boosting ? 0.17 : 0) : 0;
     this.ride.boostGain.gain.setTargetAtTime(boostTarget, t, 0.06);
     this.ride.boostOsc.frequency.setTargetAtTime(65 + speedRatio * 95 + (state.boosting ? 45 : 0), t, 0.1);
+
+    // Gust swells: slow breathing bandpass that rises with wind and speed.
+    const gustAmount = Math.max(0, Math.min(1, Number(state.wind) || 0));
+    const gustTarget = playing ? gustAmount * (0.05 + speedRatio * 0.12) * (0.75 + Math.sin(t * 0.9) * 0.25) : 0;
+    this.ride.gust.gain.gain.setTargetAtTime(gustTarget, t, 0.3);
+    this.ride.gust.filter.frequency.setTargetAtTime(380 + gustAmount * 520 + speedRatio * 240, t, 0.35);
+
+    // Rival proximity: airy whoosh that swells as another racer draws alongside.
+    const nearby = Math.max(0, Math.min(1, Number(state.nearby) || 0));
+    const rivalTarget = playing ? nearby * nearby * (0.06 + speedRatio * 0.16) : 0;
+    this.ride.rival.gain.gain.setTargetAtTime(rivalTarget, t, 0.09);
+    this.ride.rival.filter.frequency.setTargetAtTime(1250 + speedRatio * 1500 + nearby * 380, t, 0.12);
+
+    // Plaza / finish crowd murmur swells near spectators.
+    const crowdAmount = Math.max(0, Math.min(1, Number(state.crowd) || 0));
+    const crowdWobble = 0.85 + Math.sin(t * 1.7) * 0.08 + Math.sin(t * 2.9 + 1.1) * 0.07;
+    const crowdTarget = playing ? crowdAmount * 0.11 * crowdWobble : 0;
+    this.ride.crowd.gain.gain.setTargetAtTime(crowdTarget, t, 0.35);
+    this.ride.crowd.filter.frequency.setTargetAtTime(620 + crowdAmount * 420 + Math.sin(t * 0.7) * 90, t, 0.4);
+
+    // Hard ice adds a thin skate hiss under the regular carve layer.
+    const iceAmount = state.surface === "ice" && grounded ? 1 : 0;
+    const iceTarget = playing ? iceAmount * (0.025 + speedRatio * 0.085) : 0;
+    this.ride.ice.gain.gain.setTargetAtTime(iceTarget, t, 0.1);
   }
 
   stopRide() {
     if (!this.ride) return;
-    const { wind, carve, boostOsc, boostGain } = this.ride;
+    const { wind, carve, gust, rival, crowd, ice, boostOsc, boostGain } = this.ride;
     const t = this.ctx?.currentTime || 0;
     try {
       wind.gain.gain.setTargetAtTime(0, t, 0.05);
       carve.gain.gain.setTargetAtTime(0, t, 0.05);
+      gust.gain.gain.setTargetAtTime(0, t, 0.05);
+      rival.gain.gain.setTargetAtTime(0, t, 0.05);
+      crowd.gain.gain.setTargetAtTime(0, t, 0.05);
+      ice.gain.gain.setTargetAtTime(0, t, 0.05);
       boostGain.gain.setTargetAtTime(0, t, 0.05);
       window.setTimeout(() => {
-        try { wind.source.stop(); carve.source.stop(); boostOsc.stop(); } catch { /* already stopped */ }
+        try {
+          wind.source.stop();
+          carve.source.stop();
+          gust.source.stop();
+          rival.source.stop();
+          crowd.source.stop();
+          ice.source.stop();
+          boostOsc.stop();
+        } catch { /* already stopped */ }
       }, 350);
     } catch {
       // ignore teardown races
