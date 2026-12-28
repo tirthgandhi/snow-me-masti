@@ -95,7 +95,7 @@ export function validateInputPacket(player, rawInput, now = Date.now(), config =
  * physically plausible speed, displacement, or altitude (anti-speed-hack).
  * Clamps anomalies immediately and records violation telemetry.
  */
-export function auditRacerPhysics(player, previous, dt, now = Date.now(), config = DEFAULT_PHYSICS_CONFIG) {
+export function auditRacerPhysics(player, previous, dt, now = Date.now(), config = DEFAULT_PHYSICS_CONFIG, options = {}) {
   const acCfg = config.antiCheat || ANTI_CHEAT_CONFIG;
   if (!player.antiCheat) player.antiCheat = createAntiCheatState();
   const ac = player.antiCheat;
@@ -121,8 +121,10 @@ export function auditRacerPhysics(player, previous, dt, now = Date.now(), config
     recordViolation(ac, "speed-cap", { planarSpeed: Math.round(planarSpeed), ceiling: Math.round(hardCeiling) }, now, acCfg);
   }
 
-  // 3. Per-tick displacement guard (catches impossible teleports)
-  if (previous && dt > 0) {
+  // 3. Per-tick displacement guard (catches impossible teleports).
+  // Legitimate route recovery intentionally teleports the racer back onto the
+  // trail, so skip this check on the tick recovery fired.
+  if (previous && dt > 0 && !options.skipDisplacementCheck) {
     const stepDist = Math.hypot(player.x - previous.x, player.z - previous.z);
     const maxStepDist = (hardCeiling + config.collision.knockPush) * dt * acCfg.maxDisplacementPerTickFactor;
     if (stepDist > maxStepDist) {

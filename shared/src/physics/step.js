@@ -12,6 +12,7 @@ import { DEFAULT_PHYSICS_CONFIG } from "./config.js";
 import { composeVelocity, decomposeVelocity, stepDriftAndLateralFriction } from "./drift.js";
 import { castGroundRay } from "./ground.js";
 import { computeLandingImpact, evaluateLaunch } from "./jump.js";
+import { applyRouteRecovery } from "./recovery.js";
 import { stepSteering } from "./steering.js";
 import {
   clamp,
@@ -482,6 +483,8 @@ function singleSubstep(state, input, equipment, geometry, step, config, eventsOu
     drafting,
     draftStrength,
     collisions: Math.max(0, safeNumber(state.collisions, 0)),
+    routeRecovered: false,
+    routeRecoveryCount: Math.max(0, Math.trunc(safeNumber(state.routeRecoveryCount, 0))),
     balance,
     crashed,
     crashMs,
@@ -507,8 +510,12 @@ function singleSubstep(state, input, equipment, geometry, step, config, eventsOu
     eventsOut.push(...obsEvents);
   }
 
+  // Automatic trail recovery: anyone who strays past the route shoulder is
+  // returned to the nearest point of the route at their current progress.
+  const routeRecovered = applyRouteRecovery(next, geometry, config, eventsOut);
+
   // Glowing boost pads (grounded only) ------------------------------------
-  if (!next.airborne && !next.crashed && next.boostCooldownMs <= 0) {
+  if (!routeRecovered && !next.airborne && !next.crashed && next.boostCooldownMs <= 0) {
     for (const pad of geometry.boostPads || []) {
       const dx = next.x - pad.x;
       const dz = next.z - pad.z;
@@ -564,9 +571,13 @@ export function stepRacer(state, rawInput, equipment, geometry, dt, options = {}
   const subDt = clampedDt / substeps;
 
   let current = state;
+  let recoveredThisTick = false;
   for (let i = 0; i < substeps; i += 1) {
     current = singleSubstep(current, input, resolved, geometry, subDt, config, eventsOut);
+    if (current.routeRecovered) recoveredThisTick = true;
   }
+  // Keep the flag for the whole tick even if a later substep moved normally.
+  current.routeRecovered = recoveredThisTick;
 
   // Refresh ground & surface telemetry at final position.
   const finalGround = castGroundRay(geometry, current.x, current.z, current.y, current.heading, config);

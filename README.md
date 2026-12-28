@@ -39,7 +39,7 @@ Built on a deterministic shared physics core, the game runs an authoritative 30 
 - 🤖 **Single-player modes** — **Quick Race** against five autopilot bots, **Time Trial**, and **Practice**.
 - 👤 **Optional accounts** — sign in to save XP, coins, purchases, friends and leaderboard times via **MongoDB Atlas + JWT**. Guests can still race; progress is simply not saved.
 - 🛠️ **Deep settings** — graphics quality presets, resolution scale, fullscreen, audio volumes, rebindable keys, UI scale, reduced motion and accessibility options.
-- 🔌 **Resilient multiplayer** — reconnect within the grace period to reclaim your seat, host migration if the host leaves, host kick, automatic room cleanup and synchronized results.
+- 🔌 **Resilient multiplayer** — automatic return to the nearest point on the trail if a racer leaves the route, reconnect within the grace period to reclaim your seat, host migration if the host leaves, host kick, automatic room cleanup and synchronized results.
 
 ---
 

@@ -63,6 +63,8 @@ export function stateFromSnapshot(player) {
     drafting: Boolean(player.drafting),
     draftStrength: Number(player.draftStrength) || 0,
     collisions: 0,
+    routeRecovered: Boolean(player.routeRecovered),
+    routeRecoveryCount: Math.max(0, Math.trunc(Number(player.routeRecoveryCount) || 0)),
     balance: Number.isFinite(Number(player.balance)) ? Number(player.balance) : 100,
     crashed: Boolean(player.crashed),
     crashMs: Math.max(0, Number(player.crashMs) || 0),
@@ -150,6 +152,8 @@ export class LocalPredictor {
     this.lastServerSeq = serverSeq;
 
     let next = stateFromSnapshot(player);
+    const serverRecovered = Boolean(player.routeRecovered)
+      || (previous && next.routeRecoveryCount > (Number(previous.routeRecoveryCount) || 0));
     next.jumpHeld = this.jumpHeldAt(serverSeq);
     for (const entry of this.pending) {
       next = stepRacer(next, entry.input, this.equipment, this.geometry, TICK_DT);
@@ -162,9 +166,9 @@ export class LocalPredictor {
       const diff = Math.hypot(dx, dz);
       this.lastReconcileDiff = diff;
       this.maxReconcileDiff = Math.max(this.maxReconcileDiff * 0.99, diff);
-      // Only visually blend small corrections; big jumps (respawn, massive
-      // knockback, snapshot loss) snap immediately.
-      if (diff < 140 && !previous.finished) {
+      // Only visually blend small corrections; big jumps (route recovery,
+      // respawn, massive knockback, snapshot loss) snap immediately.
+      if (diff < 140 && !previous.finished && !serverRecovered && !next.routeRecovered) {
         this.correction.x = Math.max(-180, Math.min(180, this.correction.x + dx));
         this.correction.z = Math.max(-180, Math.min(180, this.correction.z + dz));
         this.correction.y = Math.max(-45, Math.min(45, this.correction.y + dy));
@@ -195,6 +199,13 @@ export class LocalPredictor {
     if (this.recent.length > 260) this.recent.splice(0, this.recent.length - 260);
     if (this.state) {
       this.state = stepRacer(this.state, input, this.equipment, this.geometry, TICK_DT);
+      if (this.state.routeRecovered) {
+        // Snap straight to the route instead of sliding the visual back across
+        // the terrain from the off-route position.
+        this.correction.x = 0;
+        this.correction.z = 0;
+        this.correction.y = 0;
+      }
     }
   }
 
@@ -235,6 +246,11 @@ function copyMap(map) {
 export function interpolateRacer(prev, next, t) {
   if (!prev) return next ? clonePlayer(next) : null;
   if (!next) return clonePlayer(prev);
+  // A route recovery teleport must snap rather than draw the racer sliding
+  // across the mountainside between snapshots.
+  if ((Number(next.routeRecoveryCount) || 0) > (Number(prev.routeRecoveryCount) || 0)) {
+    return clonePlayer(next);
+  }
   return {
     ...next,
     x: lerp(Number(prev.x) || 0, Number(next.x) || 0, t),

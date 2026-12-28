@@ -45,4 +45,5 @@ export { decomposeVelocity, composeVelocity, stepDriftAndLateralFriction } from 
 export { evaluateLaunch, computeLandingImpact } from "./jump.js";
 export { applyBalanceImpact, stepBalance } from "./balance.js";
 export { resolveObstacleCollisions, resolveArenaBounds, resolveRacerCollisions } from "./collision.js";
+export { applyRouteRecovery, routeRecoveryDistance } from "./recovery.js";
 export { stepRacer, stepRacerFixed } from "./step.js";

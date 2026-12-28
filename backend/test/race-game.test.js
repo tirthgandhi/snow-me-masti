@@ -10,6 +10,8 @@ import {
   SLEDS,
   createRacerPhysicsState,
   getTrackGeometry,
+  nearestTrackSample,
+  routeRecoveryDistance,
   stepRacer,
   wrap01,
 } from "@snow-me-masti/shared";
@@ -157,21 +159,98 @@ test("physics is deterministic and responds to throttle, steering, boosts, and o
   assert.ok(distance >= obstacle.radius + RACE_CONFIG.PLAYER_RADIUS - 0.01);
   assert.ok(bounced.speed < 300);
 
-  // Driving far off-track is heavily penalized.
-  const far = {
-    x: geometry.center.x,
-    z: geometry.center.z,
-    heading: 0,
-    speed: 0,
-    boostMs: 0,
-    boostCooldownMs: 0,
-  };
-  let offTrackState = stepRacer(far, { throttle: 1, steer: 0, drift: false }, skater, geometry, 0.5);
-  for (let i = 0; i < 60; i += 1) {
-    offTrackState = stepRacer(offTrackState, input, skater, geometry, RACE_CONFIG.TICK_DT);
+  // Just past the trail edge (but inside the recovery limit) handling is penalized.
+  const shoulder = geometry.pointAt(0.3, geometry.halfWidth + 5);
+  let offTrackState = createRacerPhysicsState({ x: shoulder.x, z: shoulder.z, heading: shoulder.heading });
+  offTrackState.speed = 300;
+  offTrackState.vx = Math.cos(shoulder.heading) * 300;
+  offTrackState.vz = Math.sin(shoulder.heading) * 300;
+  for (let i = 0; i < 8; i += 1) {
+    offTrackState = stepRacer(offTrackState, { throttle: 1, steer: 0, drift: false }, skater, geometry, RACE_CONFIG.TICK_DT);
   }
   assert.equal(offTrackState.offTrack, true);
+  assert.equal(offTrackState.routeRecovered, false);
   assert.ok(offTrackState.speed <= PHYSICS.BASE_MAX_SPEED * PHYSICS.OFF_TRACK_SPEED_FACTOR * 1.08);
+});
+
+test("racers who leave the route are returned to the nearest route point on every map", () => {
+  for (const map of MAPS) {
+    const geometry = getTrackGeometry(map.id);
+    const limit = routeRecoveryDistance(geometry);
+    const offRoute = geometry.pointAt(0.25, geometry.halfWidth + 70);
+    const before = nearestTrackSample(geometry, offRoute.x, offRoute.z);
+    assert.ok(before.distance > limit, `${map.name} test start must be outside the route`);
+
+    let state = createRacerPhysicsState({ x: offRoute.x, z: offRoute.z, heading: offRoute.heading });
+    state.speed = 300;
+    state.vx = Math.cos(offRoute.heading) * 300;
+    state.vz = Math.sin(offRoute.heading) * 300;
+    state.balance = 30;
+    state.slip = 0.4;
+    state.drifting = true;
+    const events = [];
+    state = stepRacer(state, { throttle: 1, steer: 1, drift: true }, SKATERS[0], geometry, RACE_CONFIG.TICK_DT, { events });
+
+    const nearest = nearestTrackSample(geometry, state.x, state.z);
+    const expected = geometry.pointAt(nearest.s, 0);
+    assert.ok(
+      nearest.distance <= geometry.halfWidth,
+      `${map.name} racer should be back inside the drivable route (${nearest.distance.toFixed(1)})`,
+    );
+    assert.ok(nearest.distance < 24, `${map.name} snaps back onto the route centreline`);
+    assert.ok(Math.abs(nearest.s - before.s) < 0.03, `${map.name} keeps route progress`);
+    assert.equal(state.routeRecovered, true);
+    assert.equal(state.routeRecoveryCount, 1);
+    assert.equal(state.offTrack, false);
+    assert.equal(state.airborne, false);
+    assert.equal(state.balance, 100);
+    assert.ok(state.recoveryMs > 0, "brief recovery invulnerability begins after a snap-back");
+    assert.ok(state.speed > 0 && state.speed < 300, "snap-back trims speed but keeps the racer rolling");
+    assert.ok(Math.abs(state.heading - expected.heading) < 0.05, "racer faces down the trail again");
+    assert.ok(events.some((event) => event.type === "recovery" && event.reason === "off-route"));
+  }
+});
+
+test("an authoritative server tick accepts route recovery without anti-cheat clamping it", () => {
+  const map = MAPS.find((entry) => entry.id === "summit-to-valley-descent");
+  const geometry = getTrackGeometry(map.id);
+  const now = 1000;
+  const room = { settings: { mapId: map.id, laps: 1 }, raceStartedAt: now, finishCounter: 0, players: new Map() };
+  const player = {
+    id: "r1",
+    seatNumber: 1,
+    skaterId: SKATERS[0].id,
+    connected: true,
+    input: emptyInput(),
+    ...createRacerPhysicsState({ x: 0, z: 0, heading: 0 }),
+  };
+  room.players.set(player.id, player);
+  setupRaceGrid(room, now);
+
+  const offRoute = geometry.pointAt(0.25, geometry.halfWidth + 70);
+  const offStart = nearestTrackSample(geometry, offRoute.x, offRoute.z);
+  assert.ok(offStart.distance > routeRecoveryDistance(geometry));
+  Object.assign(player, {
+    x: offRoute.x,
+    z: offRoute.z,
+    heading: offRoute.heading,
+    speed: 320,
+    vx: Math.cos(offRoute.heading) * 320,
+    vz: Math.sin(offRoute.heading) * 320,
+    trackS: offStart.s,
+    input: { seq: 1, throttle: 1, steer: 1, drift: false, jump: false },
+  });
+
+  advancePlayer(room, player, geometry, RACE_CONFIG.TICK_DT, now + 100);
+
+  const nearest = nearestTrackSample(geometry, player.x, player.z);
+  assert.ok(nearest.distance <= geometry.halfWidth, "player is back on the trail after one server tick");
+  assert.ok(Math.abs(player.trackS - offStart.s) < 0.03);
+  assert.equal(player.routeRecovered, true);
+  assert.equal(player.routeRecoveryCount, 1);
+  assert.equal(player.antiCheat.violations, 0, "recovery teleport must not be flagged as cheating");
+  assert.equal(player.distance, 0, "recovery teleport does not inflate distance stats");
+  assert.ok(player.recoveryMs > 0);
 });
 
 test("lap validation requires every checkpoint and ignores a shortcut across the line", () => {

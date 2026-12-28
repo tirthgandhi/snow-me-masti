@@ -36,6 +36,8 @@ function isLocalDevOrigin(origin) {
   if (url.protocol !== "http:" && url.protocol !== "https:") return false;
   const host = url.hostname;
   if (host === "localhost" || host === "127.0.0.1") return true;
+  // Allow temporary Cloudflare quick tunnels used to share a local dev session.
+  if (env.NODE_ENV !== "production" && url.protocol === "https:" && host.endsWith(".trycloudflare.com")) return true;
   // Allow phones/tablets on the same Wi-Fi to test the dev server.
   if (/^10\.\d+\.\d+\.\d+$/.test(host)) return true;
   if (/^192\.168\.\d+\.\d+$/.test(host)) return true;

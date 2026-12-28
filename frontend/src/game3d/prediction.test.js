@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { MAPS, SKATERS, createRacerPhysicsState, getTrackGeometry, stepRacer } from "@snow-me-masti/shared";
+import {
+  MAPS,
+  SKATERS,
+  createRacerPhysicsState,
+  getTrackGeometry,
+  nearestTrackSample,
+  routeRecoveryDistance,
+  stepRacer,
+} from "@snow-me-masti/shared";
 import { LocalPredictor, SnapshotBuffer, TICK_DT, interpolateRacer } from "./prediction.js";
 
 describe("client prediction, reconciliation, and snapshot interpolation", () => {
@@ -89,5 +97,60 @@ describe("client prediction, reconciliation, and snapshot interpolation", () => 
     const sampled = buf.sample(1105); // target = 1025 -> halfway between frame 0 and 1
     expect(sampled.get("a").x).toBeCloseTo(50, 1);
     expect(buf.avgIntervalMs).toBeGreaterThan(40);
+  });
+
+  it("predicts route recovery locally and snaps away stale visual correction", () => {
+    const geometry = getTrackGeometry(MAPS[0].id);
+    const offRoute = geometry.pointAt(0.3, geometry.halfWidth + 70);
+    const predictor = new LocalPredictor({
+      geometry,
+      skaterId: SKATERS[0].id,
+      sledId: "balanced-sled",
+      playerId: "p1",
+    });
+    const far = createRacerPhysicsState({ x: offRoute.x, z: offRoute.z, heading: offRoute.heading });
+    predictor.applyServer({ ...far, id: "p1", inputSeq: 0 });
+    predictor.correction.x = 30;
+    predictor.correction.z = -20;
+
+    predictor.addInput(1, { throttle: 1, steer: 0.5, drift: false, jump: false });
+
+    const state = predictor.state;
+    expect(state.routeRecovered).toBe(true);
+    expect(state.routeRecoveryCount).toBe(1);
+    expect(nearestTrackSample(geometry, state.x, state.z).distance).toBeLessThanOrEqual(routeRecoveryDistance(geometry));
+    expect(predictor.correction.x).toBe(0);
+    expect(predictor.correction.z).toBe(0);
+    expect(predictor.correction.y).toBe(0);
+    expect(predictor.visual().x).toBeCloseTo(state.x, 6);
+  });
+
+  it("snaps remote and reconciled racers to route recovery instead of sliding them across terrain", () => {
+    const prev = { id: "r1", x: 800, z: -900, y: 20, heading: 1, speed: 200, routeRecoveryCount: 0 };
+    const next = { id: "r1", x: 0, z: 0, y: 0, heading: 0, speed: 60, routeRecoveryCount: 1 };
+    const mid = interpolateRacer(prev, next, 0.5);
+    expect(mid.x).toBe(0);
+    expect(mid.z).toBe(0);
+    expect(mid.heading).toBe(0);
+
+    const geometry = getTrackGeometry(MAPS[0].id);
+    const spawn = geometry.pointAt(0.1, 0);
+    const predictor = new LocalPredictor({
+      geometry,
+      skaterId: SKATERS[0].id,
+      sledId: "balanced-sled",
+      playerId: "p1",
+    });
+    predictor.applyServer({ ...createRacerPhysicsState(spawn), id: "p1", inputSeq: 0, routeRecoveryCount: 0 });
+    predictor.correction.x = 25;
+    predictor.correction.z = 25;
+    predictor.applyServer({
+      ...createRacerPhysicsState({ ...spawn, x: spawn.x - 40 }),
+      id: "p1",
+      inputSeq: 0,
+      routeRecoveryCount: 1,
+    });
+    expect(predictor.correction.x).toBe(0);
+    expect(predictor.correction.z).toBe(0);
   });
 });

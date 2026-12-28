@@ -221,6 +221,8 @@ export class RoomManager {
         recoveryMs: inRace ? Math.round(player.recoveryMs || 0) : 0,
         crashReason: player.crashReason || null,
         crashCount: inRace ? (player.crashCount || 0) : 0,
+        routeRecovered: Boolean(player.routeRecovered),
+        routeRecoveryCount: inRace ? Math.max(0, Math.trunc(player.routeRecoveryCount || 0)) : 0,
         slopeAngle: inRace ? round(player.slopeAngle || 0, 4) : 0,
         simTime: inRace ? round(player.simTime || 0, 3) : 0,
         trackS: inRace ? round(player.trackS, 4) : 0,

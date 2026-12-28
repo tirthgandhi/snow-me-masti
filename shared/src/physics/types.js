@@ -76,7 +76,6 @@ export const SHARED_EQUIPMENT_PROFILE = Object.freeze({
  * never change speed, acceleration, grip, turning, braking or jumping.
  */
 export function resolveEquipment(equipment) {
-  const skater = equipment?.skater || equipment || {};
   const sledObj = equipment?.sled || null;
   return {
     ...SHARED_EQUIPMENT_PROFILE,
@@ -141,6 +140,8 @@ export function createRacerPhysicsState(spawn = {}) {
     drafting: false,
     draftStrength: 0,
     collisions: 0,
+    routeRecovered: false,
+    routeRecoveryCount: 0,
 
     // Balance & crash recovery
     balance: BALANCE_CONFIG.maxBalance,

@@ -145,7 +145,10 @@ export function advancePlayer(room, player, geometry, dt, now) {
 
   const physics = stepRacer(player, player.input, { skater, sled }, geometry, dt, { events });
   Object.assign(player, physics);
-  auditRacerPhysics(player, previousState, dt, now);
+  const routeRecovered = Boolean(physics.routeRecovered);
+  auditRacerPhysics(player, previousState, dt, now, undefined, {
+    skipDisplacementCheck: routeRecovered,
+  });
 
   if (events.length > 0) {
     for (const event of events) {
@@ -156,7 +159,9 @@ export function advancePlayer(room, player, geometry, dt, now) {
   }
 
   player.topSpeed = Math.max(player.topSpeed || 0, player.speed);
-  player.distance = (player.distance || 0) + Math.hypot(player.x - previousState.x, player.z - previousState.z);
+  if (!routeRecovered) {
+    player.distance = (player.distance || 0) + Math.hypot(player.x - previousState.x, player.z - previousState.z);
+  }
   const driftingNow = wasDrifting && !player.airborne && !player.crashed && player.speed > 100;
   player.drifting = driftingNow;
   if (driftingNow) player.driftTotalMs = (player.driftTotalMs || 0) + dt * 1000;

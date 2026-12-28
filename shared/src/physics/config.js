@@ -19,6 +19,9 @@ export const PHYSICS = Object.freeze({
   OFF_TRACK_SPEED_FACTOR: 0.52,
   OFF_TRACK_ACCEL_FACTOR: 0.5,
   OFF_TRACK_DRAG: 1.6,
+  ROUTE_RECOVERY_MARGIN: 12,
+  ROUTE_RECOVERY_SPEED_KEEP: 0.4,
+  ROUTE_RECOVERY_MAX_SPEED: 180,
   ARENA_MARGIN: 150,
 
   // Steering & drift
@@ -83,6 +86,9 @@ export const MOVEMENT_CONFIG = Object.freeze({
   offTrackSpeedFactor: PHYSICS.OFF_TRACK_SPEED_FACTOR,
   offTrackAccelFactor: PHYSICS.OFF_TRACK_ACCEL_FACTOR,
   offTrackDrag: PHYSICS.OFF_TRACK_DRAG,
+  routeRecoveryMargin: PHYSICS.ROUTE_RECOVERY_MARGIN,
+  routeRecoverySpeedKeep: PHYSICS.ROUTE_RECOVERY_SPEED_KEEP,
+  routeRecoveryMaxSpeed: PHYSICS.ROUTE_RECOVERY_MAX_SPEED,
   overSpeedDamping: 3.4,
   stopSpeedEpsilon: 1.5,
   arenaMargin: PHYSICS.ARENA_MARGIN,

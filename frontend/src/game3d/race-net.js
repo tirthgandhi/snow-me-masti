@@ -59,7 +59,7 @@ export class RaceNet {
     this.boostFx = 0;
     this.landFx = 0;
     this.crashFx = 0;
-    this.events = { jump: 0, land: 0, boost: 0, crash: 0 };
+    this.events = { jump: 0, land: 0, boost: 0, crash: 0, recovery: 0 };
     this.seenEventIds = new Set();
     this.fxQueue = [];
     this.prevMe = null;
@@ -280,6 +280,8 @@ export class RaceNet {
       this.seenEventIds.clear();
     }
 
+    const recoveryEventsBefore = this.events.recovery;
+
     // Synchronize collision / landing / crash / boost events from the server.
     if (Array.isArray(room.physicsEvents) && room.physicsEvents.length > 0) {
       for (const evt of room.physicsEvents) {
@@ -304,6 +306,10 @@ export class RaceNet {
             this.landFx = evt.kind === "crash" ? 1.4 : evt.kind === "rough" ? 1.15 : 0.9;
             this.shake = Math.min(1.3, this.shake + (evt.kind === "rough" || evt.kind === "crash" ? 0.5 : 0.25));
             this.events.land += 1;
+            this.onSound("land");
+          } else if (evt.type === "recovery") {
+            this.shake = Math.min(1.2, this.shake + 0.28);
+            this.events.recovery += 1;
             this.onSound("land");
           }
           if (evt.crashed) {
@@ -350,6 +356,14 @@ export class RaceNet {
         this.events.crash += 1;
         this.onSound("collide", Math.min(1, (prev.speed || 0) / 380));
       }
+      // Route recovery fallback in case the physics event was missed.
+      if (
+        (Number(me.routeRecoveryCount) || 0) > (Number(prev.routeRecoveryCount) || 0)
+        && this.events.recovery === recoveryEventsBefore
+      ) {
+        this.events.recovery += 1;
+        this.onSound("land");
+      }
     }
     this.prevMe = {
       boostMs: me.boostMs || 0,
@@ -357,6 +371,7 @@ export class RaceNet {
       knockMs: me.knockMs || 0,
       crashed: Boolean(me.crashed),
       speed: me.speed || 0,
+      routeRecoveryCount: Number(me.routeRecoveryCount) || 0,
     };
   }
 
@@ -405,6 +420,8 @@ export class RaceNet {
             boostMs: local.boostMs,
             airborne: local.airborne,
             offTrack: local.offTrack,
+            routeRecovered: local.routeRecovered,
+            routeRecoveryCount: local.routeRecoveryCount,
             surface: local.surface,
             stamina: local.stamina,
             balance: local.balance,
@@ -474,6 +491,7 @@ export class RaceNet {
         crashed: Boolean(phys.crashed),
         crashMs: Number(phys.crashMs) || 0,
         recoveryMs: Number(phys.recoveryMs) || 0,
+        routeRecoveryCount: Number(phys.routeRecoveryCount) || 0,
         crashReason: phys.crashReason || null,
         knockVx: Number(phys.knockVx) || 0,
         knockVz: Number(phys.knockVz) || 0,
@@ -506,6 +524,8 @@ export class RaceNet {
       recoveryMs: state?.recoveryMs ?? meMeta?.recoveryMs ?? 0,
       airborne: state?.airborne ?? Boolean(meMeta?.airborne),
       offTrack: state?.offTrack ?? Boolean(meMeta?.offTrack),
+      routeRecovered: Boolean(state?.routeRecovered ?? meMeta?.routeRecovered),
+      routeRecoveryCount: state?.routeRecoveryCount ?? meMeta?.routeRecoveryCount ?? 0,
       surface: state?.surface ?? meMeta?.surface ?? "packed",
       drifting: Boolean(state) && Boolean(input.drift) && !state.airborne && !state.crashed && state.speed > 100,
       drafting: Boolean(state?.drafting),

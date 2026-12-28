@@ -275,9 +275,10 @@ export function SnowSpray({ net, quality, frameRef }) {
     // Synchronized physics impact bursts (obstacle hit, racer bump, crash, hard landing).
     const fxEvents = net.drainFxEvents ? net.drainFxEvents() : [];
     for (const evt of fxEvents) {
-      if (evt.type !== "obstacle" && evt.type !== "racer" && !evt.crashed) continue;
-      const burstCount = evt.crashed ? 20 : evt.type === "obstacle" ? 12 : 10;
-      const worldY = net.geometry.heightAt(evt.x, evt.z) + (evt.y || 2);
+      if (evt.type !== "obstacle" && evt.type !== "racer" && evt.type !== "recovery" && !evt.crashed) continue;
+      const recovery = evt.type === "recovery";
+      const burstCount = recovery ? 18 : evt.crashed ? 20 : evt.type === "obstacle" ? 12 : 10;
+      const worldY = net.geometry.heightAt(evt.x, evt.z) + (recovery ? 3 : (evt.y || 2));
       for (let i = 0; i < burstCount; i += 1) {
         const angle = (i / burstCount) * Math.PI * 2 + Math.random() * 0.35;
         const speed = 75 + Math.random() * (evt.crashed ? 140 : 95);
@@ -291,8 +292,10 @@ export function SnowSpray({ net, quality, frameRef }) {
         p.vx = Math.cos(angle) * speed;
         p.vz = Math.sin(angle) * speed;
         p.vy = 42 + Math.random() * 68;
-        p.size = (evt.crashed ? 13 : 9) + Math.random() * 6;
-        if (evt.type === "racer" && i % 3 === 0) {
+        p.size = (recovery ? 11 : evt.crashed ? 13 : 9) + Math.random() * 6;
+        if (recovery) {
+          p.r = 0.74; p.g = 0.92; p.b = 1;
+        } else if (evt.type === "racer" && i % 3 === 0) {
           p.r = 1; p.g = 0.85; p.b = 0.35;
         } else if (evt.type === "obstacle" && i % 3 === 0) {
           p.r = 0.78; p.g = 0.9; p.b = 1;
