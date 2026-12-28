@@ -83,10 +83,10 @@ startProcess(
     "--strictPort",
   ],
   path.join(rootDir, "frontend"),
-  { SCATTER_BACKEND_URL: backendUrl },
+  { SNOW_BACKEND_URL: backendUrl },
 );
 
-console.log("\n  SCATTER MASTI dev servers starting…");
+console.log("\n  SNOW ME MASTI dev servers starting…");
 console.log(`  Frontend: http://localhost:${frontendPort}/`);
 console.log(`  Backend : ${backendUrl}\n`);
 

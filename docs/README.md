@@ -1,5 +1,5 @@
 # Project documentation
 
-- [System architecture](../ARCHITECTURE.md)
-- [Database design and operations](./DATABASE.md)
-- [Project setup and development](../README.md)
+- [Project setup, controls and overview](../README.md)
+- [System architecture and realtime protocol](../ARCHITECTURE.md)
+- [Room lifecycle, timers and memory cleanup](./ROOM-LIFECYCLE.md)

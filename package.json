@@ -2,6 +2,7 @@
   "name": "snow-me-masti",
   "private": true,
   "version": "0.2.0",
+  "description": "SNOW ME MASTI — real-time multiplayer snow-skate racing for friends.",
   "type": "module",
   "workspaces": [
     "frontend",
@@ -14,11 +15,11 @@
     "dev:backend": "npm run dev --workspace backend",
     "build": "npm run build --workspace frontend && npm run build --workspace backend",
     "lint": "npm run lint --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present"
+    "test": "npm run test --workspaces --if-present",
+    "maps:verify": "node scripts/verify-maps.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.25.1",
-    "concurrently": "^9.1.2",
     "eslint": "^9.25.1",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^5.2.0",
@@ -29,7 +30,6 @@
     "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
   },
   "allowScripts": {
-    "bcrypt@6.0.0": true,
     "esbuild@0.25.12": true
   }
 }

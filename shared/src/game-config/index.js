@@ -1,1 +1,29 @@
-export { CATEGORY_LISTS, SCATTER_CONFIG } from "../constants/index.js";
+export {
+  RACE_CONFIG,
+  SKATERS,
+  SKATER_BY_ID,
+  SLEDS,
+  SLED_BY_ID,
+  GAME_MODES,
+  MODE_OPTIONS,
+  SURFACES,
+  DIFFICULTY_LABELS,
+  SHOP_ITEMS,
+  SHOP_SLOTS,
+  SHOP_SLOT_LABELS,
+  DEFAULT_LOADOUT,
+  DEFAULT_OWNED_ITEMS,
+  ACHIEVEMENTS,
+  ACHIEVEMENT_BY_ID,
+} from "../constants/index.js";
+export {
+  MAPS,
+  MAP_BY_ID,
+  DEFAULT_MAP_ID,
+  getMapById,
+  getTrackGeometry,
+  buildStartingGrid,
+  getElevationAtS,
+  getSlopeAtS,
+  getSurfaceAtS,
+} from "../maps/index.js";

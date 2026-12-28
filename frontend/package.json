@@ -1,7 +1,8 @@
 {
   "name": "@snow-me-masti/frontend",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
+  "description": "SNOW ME MASTI browser client — lobby, Canvas 2D race renderer and results.",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
@@ -11,19 +12,18 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@react-three/drei": "^10.0.7",
-    "@react-three/fiber": "^9.1.2",
-    "@react-three/rapier": "^2.1.0",
-    "@snow-me-masti/shared": "0.1.0",
-    "axios": "^1.8.4",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@react-three/rapier": "^2.2.0",
+    "@snow-me-masti/shared": "0.2.0",
     "framer-motion": "^12.6.3",
     "lucide-react": "^0.468.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.5.0",
     "socket.io-client": "^4.8.1",
-    "three": "^0.176.0",
-    "zustand": "^5.0.3"
+    "three": "^0.188.0",
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.4.1",

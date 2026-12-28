@@ -6,17 +6,19 @@ export const SOCKET_EVENTS = Object.freeze({
   ROOM_JOIN: "room:join",
   ROOM_REJOIN: "room:rejoin",
   ROOM_LEAVE: "room:leave",
+  ROOM_SETTINGS: "room:settings",
   ROOM_STATE: "room:state",
+  ROOM_CLOSED: "room:closed",
 
   PLAYER_READY: "player:ready",
-  ANSWERS_UPDATE: "answers:update",
-  PLAYER_DONE: "player:done",
+  PLAYER_SKATER: "player:skater",
+  PLAYER_SLED: "player:sled",
+  PLAYER_KICK: "player:kick",
+  PLAYER_KICKED: "player:kicked",
 
-  GAME_SETTINGS: "game:settings",
-  GAME_START: "game:start",
-  REVIEW_OVERRIDE: "review:override",
-  GAME_NEXT_ROUND: "game:next-round",
-  GAME_TO_LOBBY: "game:to-lobby",
+  RACE_START: "race:start",
+  RACE_INPUT: "race:input",
+  PRACTICE_END: "practice:end",
 
   ERROR: "error",
 });

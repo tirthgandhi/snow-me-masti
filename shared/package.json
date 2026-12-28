@@ -1,11 +1,14 @@
 {
   "name": "@snow-me-masti/shared",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
+  "description": "Shared racing constants, maps, physics, socket events and Zod validators.",
   "type": "module",
   "exports": {
     ".": "./src/index.js",
     "./constants": "./src/constants/index.js",
+    "./maps": "./src/maps/index.js",
+    "./physics": "./src/physics/index.js",
     "./events": "./src/events/index.js",
     "./game-config": "./src/game-config/index.js",
     "./validation": "./src/validation/index.js"
