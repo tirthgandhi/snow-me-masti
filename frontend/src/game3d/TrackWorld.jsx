@@ -3,7 +3,10 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
+  buildBoulderGeometry,
+  buildCliffGeometry,
   buildDownhillStructures,
+  buildMountainGeometry,
   buildTerrainGeometry,
   buildTrackGeometry,
   buildWedgeGeometry,
@@ -27,12 +30,16 @@ import {
 
 // ---------- shared geometries / textures (created lazily, reused by preset) ----------
 
-let cachedTreeGeometry = null;
+let cachedPineFar = null;
+let cachedPineDetailed = null;
 let cachedWedgeGeometry = null;
 let cachedCheckerTexture = null;
+let cachedBoulder = null;
+let cachedSnowDome = null;
 
-function treeGeometry() {
-  if (cachedTreeGeometry) return cachedTreeGeometry;
+/** Low-detail pine used for distant forest instances. */
+function pineFarGeometry() {
+  if (cachedPineFar) return cachedPineFar;
   const layers = [
     { y: 5, radius: 7.2, height: 13 },
     { y: 12.5, radius: 5.4, height: 11.5 },
@@ -40,9 +47,56 @@ function treeGeometry() {
   ];
   const trunk = new THREE.CylinderGeometry(1.2, 1.7, 5.5, 6).translate(0, 2.75, 0);
   const cones = layers.map((layer) => new THREE.ConeGeometry(layer.radius, layer.height, 7, 1).translate(0, layer.y, 0));
-  cachedTreeGeometry = mergeGeometries([trunk, ...cones]);
-  cachedTreeGeometry.computeVertexNormals();
-  return cachedTreeGeometry;
+  cachedPineFar = mergeGeometries([trunk, ...cones]);
+  cachedPineFar.computeVertexNormals();
+  return cachedPineFar;
+}
+
+/**
+ * Detailed five-tier alpine pine for trees close to the race line. Returns the
+ * trunk/needle mesh plus a matching snow-load shell mesh for the tier tops.
+ */
+function pineDetailedGeometries() {
+  if (cachedPineDetailed) return cachedPineDetailed;
+  const tiers = [
+    { y: 5.2, r: 7.9, h: 9.6, seg: 10 },
+    { y: 9.4, r: 6.7, h: 9.2, seg: 10 },
+    { y: 13.6, r: 5.4, h: 8.4, seg: 9 },
+    { y: 17.5, r: 3.9, h: 7.2, seg: 9 },
+    { y: 21.2, r: 2.5, h: 5.8, seg: 8 },
+  ];
+  const trunk = new THREE.CylinderGeometry(0.85, 1.5, 6.2, 7, 2).translate(0, 3.1, 0);
+  const foliage = tiers.map((tier, index) => {
+    const cone = new THREE.ConeGeometry(tier.r, tier.h, tier.seg, 2);
+    cone.rotateY(index * 0.55);
+    cone.translate(0, tier.y, 0);
+    return cone;
+  });
+  const snowCaps = tiers.map((tier, index) => {
+    const cone = new THREE.ConeGeometry(tier.r * 0.56, tier.h * 0.46, Math.max(6, tier.seg - 2), 1);
+    cone.rotateY(index * 0.55 + 0.32);
+    cone.translate(0, tier.y + tier.h * 0.27, 0);
+    return cone;
+  });
+  const mergedFoliage = mergeGeometries([trunk, ...foliage]);
+  mergedFoliage.computeVertexNormals();
+  const mergedSnow = mergeGeometries(snowCaps);
+  mergedSnow.computeVertexNormals();
+  cachedPineDetailed = { foliage: mergedFoliage, snow: mergedSnow };
+  return cachedPineDetailed;
+}
+
+function boulderGeometry() {
+  if (!cachedBoulder) cachedBoulder = buildBoulderGeometry(3);
+  return cachedBoulder;
+}
+
+/** Upper hemisphere unit dome used as a snow cap on boulders and peaks. */
+function snowDomeGeometry() {
+  if (!cachedSnowDome) {
+    cachedSnowDome = new THREE.SphereGeometry(1, 10, 5, 0, TAU, 0, Math.PI * 0.5);
+  }
+  return cachedSnowDome;
 }
 
 function wedgeGeometry() {
@@ -147,20 +201,27 @@ function PineProp({ obstacle, map, shadows }) {
     repeatY: 2,
   });
   const cap = pbrMaterial("roofSnow", { flatShading: true, repeatX: 2, repeatY: 2 });
+  const tiers = [
+    { y: 15, r: 11.5, h: 17, seg: 10 },
+    { y: 22, r: 9.1, h: 14.5, seg: 9 },
+    { y: 28, r: 6.7, h: 11.5, seg: 9 },
+    { y: 32.6, r: 4.1, h: 8, seg: 8 },
+  ];
   return (
     <group position={[obstacle.x, obstacle.y + 0.2, obstacle.z]} rotation={[0, obstacle.offset * 0.37, 0]} scale={obstacle.radius / 21}>
       <mesh position={[0, 5, 0]} material={bark}>
-        <cylinderGeometry args={[2.2, 2.9, 10, 7]} />
+        <cylinderGeometry args={[2.0, 2.9, 11, 8, 2]} />
       </mesh>
-      <mesh position={[0, 15, 0]} castShadow={shadows} material={needles}>
-        <coneGeometry args={[11.5, 18, 8]} />
-      </mesh>
-      <mesh position={[0, 25, 0]} castShadow={shadows} material={needles}>
-        <coneGeometry args={[8.4, 15, 8]} />
-      </mesh>
-      <mesh position={[0, 33.5, 0]} castShadow={shadows} material={cap}>
-        <coneGeometry args={[5.6, 12, 8]} />
-      </mesh>
+      {tiers.map((tier, index) => (
+        <group key={index} rotation={[0, index * 0.5, 0]}>
+          <mesh position={[0, tier.y, 0]} castShadow={shadows} material={needles}>
+            <coneGeometry args={[tier.r, tier.h, tier.seg, 2]} />
+          </mesh>
+          <mesh position={[0, tier.y + tier.h * 0.27, 0]} castShadow={shadows} material={cap}>
+            <coneGeometry args={[tier.r * 0.55, tier.h * 0.46, Math.max(6, tier.seg - 2)]} />
+          </mesh>
+        </group>
+      ))}
     </group>
   );
 }
@@ -168,18 +229,15 @@ function PineProp({ obstacle, map, shadows }) {
 function RockProp({ obstacle, map, shadows }) {
   const radius = obstacle.radius;
   const rock = pbrMaterial("rock", {
-    color: map.envType === "cave" ? "#b3c4e2" : "#d5e0f0",
+    color: map.envType === "cave" ? "#b3c4e2" : "#cfdcef",
     flatShading: true,
   });
-  const snow = pbrMaterial("snow", { color: "#f4faff", flatShading: true });
+  const snow = pbrMaterial("roofSnow", { color: "#f4faff", flatShading: true, repeatX: 2, repeatY: 2 });
   return (
-    <group position={[obstacle.x, obstacle.y + radius * 0.62, obstacle.z]} rotation={[0.3, obstacle.offset, 0.15]}>
-      <mesh castShadow={shadows} receiveShadow={shadows} material={rock}>
-        <dodecahedronGeometry args={[radius * 0.92, 0]} />
-      </mesh>
-      <mesh position={[radius * 0.12, radius * 0.62, -radius * 0.1]} scale={[0.72, 0.36, 0.72]} material={snow}>
-        <dodecahedronGeometry args={[radius * 0.92, 0]} />
-      </mesh>
+    <group position={[obstacle.x, obstacle.y + radius * 0.58, obstacle.z]} rotation={[0, obstacle.offset, 0]}>
+      <mesh castShadow={shadows} receiveShadow={shadows} material={rock} rotation={[0.25, obstacle.offset, 0.12]} scale={[radius * 0.98, radius * 0.86, radius * 0.9]} geometry={boulderGeometry()} />
+      <mesh castShadow={shadows} receiveShadow={shadows} material={rock} position={[radius * 0.56, -radius * 0.16, radius * 0.24]} rotation={[0.6, obstacle.offset + 1.4, 0.4]} scale={radius * [0.52, 0.46, 0.5]} geometry={boulderGeometry()} />
+      <mesh material={snow} position={[radius * 0.02, radius * 0.6, -radius * 0.04]} rotation={[0.12, obstacle.offset, -0.06]} scale={[radius * 0.62, radius * 0.2, radius * 0.54]} geometry={snowDomeGeometry()} />
     </group>
   );
 }
@@ -853,9 +911,15 @@ function transformForPine(dummy, tree) {
 }
 
 function transformForRock(dummy, rock) {
-  dummy.position.set(rock.x, rock.y + rock.scale * 4, rock.z);
-  dummy.rotation.set(rock.tilt, rock.rotation, rock.tilt * 0.6);
-  dummy.scale.set(rock.scale * 12, rock.scale * 8.5, rock.scale * 10.5);
+  dummy.position.set(rock.x, rock.y + rock.scale * 3.4, rock.z);
+  dummy.rotation.set(rock.tilt * 0.6, rock.rotation, rock.tilt * 0.4);
+  dummy.scale.set(rock.scale * 8.4, rock.scale * 6.6, rock.scale * 7.6);
+}
+
+function transformForRockCap(dummy, rock) {
+  dummy.position.set(rock.x, rock.y + rock.scale * 8.5, rock.z);
+  dummy.rotation.set(rock.tilt * 0.35, rock.rotation, rock.tilt * 0.25);
+  dummy.scale.set(rock.scale * 5.3, rock.scale * 2.3, rock.scale * 4.6);
 }
 
 function transformForCrystal(dummy, crystal) {
@@ -876,16 +940,16 @@ function transformForIceSpike(dummy, spike) {
   dummy.scale.set(spike.scale * 6.5, spike.scale * 26, spike.scale * 6.5);
 }
 
-function transformForMountain(dummy, mountain) {
-  dummy.position.set(mountain.x, mountain.y + mountain.height * 0.5, mountain.z);
-  dummy.rotation.set(0, mountain.rotation, 0);
-  dummy.scale.set(mountain.radius, mountain.height, mountain.radius);
+function transformForCliff(dummy, cliff) {
+  dummy.position.set(cliff.x, cliff.y, cliff.z);
+  dummy.rotation.set(0, cliff.rotation, 0);
+  dummy.scale.set(cliff.radius, cliff.height, cliff.radius);
 }
 
-function transformForSnowCap(dummy, mountain) {
-  dummy.position.set(mountain.x, mountain.y + mountain.height * 0.82, mountain.z);
-  dummy.rotation.set(0, mountain.rotation + 0.3, 0);
-  dummy.scale.set(mountain.radius * 0.36, mountain.height * 0.36, mountain.radius * 0.36);
+function transformForMountain(dummy, mountain) {
+  dummy.position.set(mountain.x, mountain.y, mountain.z);
+  dummy.rotation.set(0, mountain.rotation, 0);
+  dummy.scale.set(mountain.radius, mountain.height, mountain.radius);
 }
 
 function transformForLampPost(dummy, lamp) {
@@ -907,9 +971,10 @@ function transformForSnowBank(dummy, bank) {
   dummy.scale.set(bank.sx, bank.sy, bank.sz);
 }
 
-function setInstances(mesh, items, apply) {
+function setInstances(mesh, items, apply, colorFor) {
   if (!mesh) return;
   const dummy = new THREE.Object3D();
+  const color = new THREE.Color();
   items.forEach((item, index) => {
     dummy.position.set(0, 0, 0);
     dummy.rotation.set(0, 0, 0);
@@ -917,9 +982,17 @@ function setInstances(mesh, items, apply) {
     apply(dummy, item, index);
     dummy.updateMatrix();
     mesh.setMatrixAt(index, dummy.matrix);
+    if (colorFor) {
+      colorFor(color, item, index);
+      mesh.setColorAt(index, color);
+    }
   });
   mesh.instanceMatrix.needsUpdate = true;
   mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+  if (colorFor && mesh.instanceColor) {
+    mesh.instanceColor.needsUpdate = true;
+    mesh.instanceColor.setUsage(THREE.StaticDrawUsage);
+  }
   mesh.frustumCulled = false;
   mesh.computeBoundingSphere?.();
 }
@@ -972,27 +1045,52 @@ function Scenery({ map, geometry, quality }) {
     () => scatterScenery(map, geometry, Math.max(0.25, quality.scenery)),
     [map, geometry, quality.scenery],
   );
-  const pinesRef = useRef(null);
+  const pinesNearRef = useRef(null);
+  const pineSnowRef = useRef(null);
+  const pinesFarRef = useRef(null);
   const rocksRef = useRef(null);
+  const rockCapsRef = useRef(null);
+  const cliffsRef = useRef([]);
   const crystalsRef = useRef(null);
   const bushesRef = useRef(null);
   const iceRef = useRef(null);
-  const mountainsRef = useRef(null);
-  const capsRef = useRef(null);
+  const mountainsRef = useRef([]);
   const postsRef = useRef(null);
   const orbsRef = useRef(null);
 
+  const nearPines = useMemo(() => scenery.pines.filter((pine) => pine.near), [scenery]);
+  const farPines = useMemo(() => scenery.pines.filter((pine) => !pine.near), [scenery]);
+  const mountainsByVariant = useMemo(
+    () => [0, 1, 2].map((variant) => scenery.mountains.filter((mountain) => mountain.variant === variant)),
+    [scenery],
+  );
+  const cliffsByVariant = useMemo(
+    () => [0, 1].map((variant) => scenery.cliffs.filter((cliff) => cliff.variant === variant)),
+    [scenery],
+  );
+
   useLayoutEffect(() => {
-    setInstances(pinesRef.current, scenery.pines, transformForPine);
-    setInstances(rocksRef.current, scenery.rocks, transformForRock);
+    const tintPine = (color, pine) => {
+      const v = 0.8 + (pine.tint - 0.82) * 0.6;
+      color.setRGB(v * 0.97, v, v * 1.03);
+    };
+    const tintRock = (color, rock) => {
+      const v = 0.78 + (rock.tint - 0.78) * 0.55;
+      color.setRGB(v * 0.98, v, v * 1.04);
+    };
+    setInstances(pinesNearRef.current, nearPines, transformForPine, tintPine);
+    setInstances(pineSnowRef.current, nearPines, transformForPine);
+    setInstances(pinesFarRef.current, farPines, transformForPine, tintPine);
+    setInstances(rocksRef.current, scenery.rocks, transformForRock, tintRock);
+    setInstances(rockCapsRef.current, scenery.rocks, transformForRockCap);
+    cliffsByVariant.forEach((list, index) => setInstances(cliffsRef.current[index], list, transformForCliff));
     setInstances(crystalsRef.current, scenery.crystals, transformForCrystal);
     setInstances(bushesRef.current, scenery.bushes, transformForBush);
     setInstances(iceRef.current, scenery.iceSpikes, transformForIceSpike);
-    setInstances(mountainsRef.current, scenery.mountains, transformForMountain);
-    setInstances(capsRef.current, scenery.mountains.filter((mountain) => mountain.snow), transformForSnowCap);
+    mountainsByVariant.forEach((list, index) => setInstances(mountainsRef.current[index], list, transformForMountain));
     setInstances(postsRef.current, scenery.lamps, transformForLampPost);
     setInstances(orbsRef.current, scenery.lamps, transformForLampOrb);
-  }, [scenery]);
+  }, [scenery, nearPines, farPines, mountainsByVariant, cliffsByVariant]);
 
   const lampGlow = useMemo(() => {
     if (scenery.lamps.length === 0) return null;
@@ -1008,22 +1106,79 @@ function Scenery({ map, geometry, quality }) {
   }, [scenery]);
   useDispose(lampGlow);
 
-  const tree = treeGeometry();
+  const pinesNearGeo = pineDetailedGeometries();
+  const pinesFarGeo = pineFarGeometry();
   const isCave = map.envType === "cave";
   const night = Boolean(map.weather?.night);
-  const mountainColor = isCave
-    ? "#8fa5c8"
-    : new THREE.Color(map.theme.edge).lerp(new THREE.Color(map.sky.horizon), 0.55).getStyle();
   const treeTint = new THREE.Color(map.theme.tree).lerp(new THREE.Color("#ffffff"), 0.35).getStyle();
   const bushTint = new THREE.Color(map.theme.tree).lerp(new THREE.Color("#e2efff"), 0.55).getStyle();
-  const snowCaps = scenery.mountains.filter((mountain) => mountain.snow);
 
-  const pineMat = useMemo(() => pbrMaterial("pine", { color: treeTint, flatShading: true, repeatX: 2, repeatY: 2 }), [treeTint]);
-  const rockMat = useMemo(() => pbrMaterial("rock", { color: isCave ? "#b7c8e5" : "#d9e3f2", flatShading: true, repeatX: 2, repeatY: 2 }), [isCave]);
-  const bushMat = useMemo(() => pbrMaterial("pine", { color: bushTint, flatShading: true, repeatX: 1, repeatY: 1 }), [bushTint]);
-  const mountainMat = useMemo(() => pbrMaterial("rock", { color: mountainColor, flatShading: true, repeatX: 2, repeatY: 4 }), [mountainColor]);
-  const capMat = useMemo(() => pbrMaterial("roofSnow", { color: "#f3f9ff", flatShading: true, repeatX: 2, repeatY: 2 }), []);
-  const lampMat = useMemo(() => pbrMaterial("metal", { color: "#4f6484", roughness: 0.9, metalness: 1, repeatX: 1, repeatY: 3 }), []);
+  // Per-map procedural peak / cliff geometries (instanced, three peak variants).
+  const mountainGeoms = useMemo(() => {
+    const rock = new THREE.Color(isCave ? "#8fa5c8" : "#6b7f9e")
+      .lerp(new THREE.Color(map.theme.edge), 0.35)
+      .getStyle();
+    const snow = isCave ? "#dbe7ff" : "#f5faff";
+    return [11, 29, 47].map((seed) => buildMountainGeometry({ seed, rockColor: rock, snowColor: snow }));
+  }, [isCave, map.theme.edge]);
+  useEffect(() => () => mountainGeoms.forEach((geo) => geo.dispose()), [mountainGeoms]);
+
+  const cliffGeoms = useMemo(() => {
+    const rock = new THREE.Color(isCave ? "#7c8fb3" : "#566a88")
+      .lerp(new THREE.Color(map.theme.edge), 0.22)
+      .getStyle();
+    const snow = isCave ? "#dbe7ff" : "#f3f9ff";
+    return [61, 97].map((seed) => buildCliffGeometry({ seed, rockColor: rock, snowColor: snow }));
+  }, [isCave, map.theme.edge]);
+  useEffect(() => () => cliffGeoms.forEach((geo) => geo.dispose()), [cliffGeoms]);
+
+  const nearShadows = Boolean(quality.shadows);
+  const pineMat = useMemo(
+    () => pbrMaterial("pine", { color: treeTint, flatShading: true, repeatX: 2, repeatY: 2 }),
+    [treeTint],
+  );
+  const pineSnowMat = useMemo(
+    () => pbrMaterial("roofSnow", { color: "#f4faff", flatShading: true, repeatX: 2, repeatY: 2 }),
+    [],
+  );
+  const rockMat = useMemo(
+    () => pbrMaterial("rock", { color: isCave ? "#b7c8e5" : "#d9e3f2", flatShading: true, repeatX: 2, repeatY: 2 }),
+    [isCave],
+  );
+  const bushMat = useMemo(
+    () => pbrMaterial("pine", { color: bushTint, flatShading: true, repeatX: 1, repeatY: 1 }),
+    [bushTint],
+  );
+  const mountainMat = useMemo(
+    () => pbrMaterial("rock", {
+      color: "#ffffff",
+      vertexColors: true,
+      flatShading: false,
+      repeatX: 2,
+      repeatY: 3,
+      roughness: 1,
+      metalness: 0.7,
+      envMapIntensity: 0.45,
+    }),
+    [],
+  );
+  const cliffMat = useMemo(
+    () => pbrMaterial("rock", {
+      color: "#ffffff",
+      vertexColors: true,
+      flatShading: true,
+      repeatX: 1.5,
+      repeatY: 3,
+      roughness: 1,
+      metalness: 0.8,
+      envMapIntensity: 0.5,
+    }),
+    [],
+  );
+  const lampMat = useMemo(
+    () => pbrMaterial("metal", { color: "#4f6484", roughness: 0.9, metalness: 1, repeatX: 1, repeatY: 3 }),
+    [],
+  );
   const crystalMat = useMemo(() => crystalMaterial({
     color: isCave ? "#c4b5fd" : "#a5f3fc",
     emissive: isCave ? "#7c3aed" : "#22d3ee",
@@ -1043,16 +1198,47 @@ function Scenery({ map, geometry, quality }) {
 
   return (
     <group>
-      {scenery.pines.length > 0 && (
-        <instancedMesh ref={pinesRef} args={[tree, pineMat, scenery.pines.length]} castShadow={Boolean(quality.shadows)}>
-          <primitive object={tree} attach="geometry" />
-        </instancedMesh>
+      {nearPines.length > 0 && (
+        <>
+          <instancedMesh
+            ref={pinesNearRef}
+            args={[pinesNearGeo.foliage, pineMat, nearPines.length]}
+            castShadow={nearShadows}
+          />
+          <instancedMesh
+            ref={pineSnowRef}
+            args={[pinesNearGeo.snow, pineSnowMat, nearPines.length]}
+            castShadow={nearShadows}
+          />
+        </>
+      )}
+      {farPines.length > 0 && (
+        <instancedMesh ref={pinesFarRef} args={[pinesFarGeo, pineMat, farPines.length]} castShadow={false} />
       )}
       {scenery.rocks.length > 0 && (
-        <instancedMesh ref={rocksRef} args={[null, rockMat, scenery.rocks.length]} castShadow={Boolean(quality.shadows)}>
-          <dodecahedronGeometry args={[1, 0]} />
-        </instancedMesh>
+        <>
+          <instancedMesh
+            ref={rocksRef}
+            args={[boulderGeometry(), rockMat, scenery.rocks.length]}
+            castShadow={nearShadows}
+          />
+          <instancedMesh
+            ref={rockCapsRef}
+            args={[snowDomeGeometry(), pineSnowMat, scenery.rocks.length]}
+            castShadow={false}
+          />
+        </>
       )}
+      {cliffsByVariant.map((list, index) => (
+        list.length > 0 ? (
+          <instancedMesh
+            key={`cliffs-${index}`}
+            ref={(mesh) => { cliffsRef.current[index] = mesh; }}
+            args={[cliffGeoms[index], cliffMat, list.length]}
+            castShadow={false}
+          />
+        ) : null
+      ))}
       {scenery.crystals.length > 0 && (
         <instancedMesh ref={crystalsRef} args={[null, crystalMat, scenery.crystals.length]}>
           <octahedronGeometry args={[1, 0]} />
@@ -1068,16 +1254,16 @@ function Scenery({ map, geometry, quality }) {
           <coneGeometry args={[1, 2, 5]} />
         </instancedMesh>
       )}
-      {scenery.mountains.length > 0 && (
-        <instancedMesh ref={mountainsRef} args={[null, mountainMat, scenery.mountains.length]}>
-          <coneGeometry args={[1, 1, 6, 3]} />
-        </instancedMesh>
-      )}
-      {snowCaps.length > 0 && (
-        <instancedMesh ref={capsRef} args={[null, capMat, snowCaps.length]}>
-          <coneGeometry args={[1, 1, 6, 2]} />
-        </instancedMesh>
-      )}
+      {mountainsByVariant.map((list, index) => (
+        list.length > 0 ? (
+          <instancedMesh
+            key={`mountains-${index}`}
+            ref={(mesh) => { mountainsRef.current[index] = mesh; }}
+            args={[mountainGeoms[index], mountainMat, list.length]}
+            castShadow={false}
+          />
+        ) : null
+      ))}
       {scenery.lamps.length > 0 && (
         <>
           <instancedMesh ref={postsRef} args={[null, lampMat, scenery.lamps.length]}>

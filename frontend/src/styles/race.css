@@ -373,6 +373,99 @@
   text-overflow: ellipsis;
 }
 
+/* ---------- Checkpoint toast ---------- */
+
+.race-checkpoint-toast {
+  position: absolute;
+  top: 158px;
+  left: 50%;
+  z-index: 11;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 28px);
+  padding: 8px 14px 8px 9px;
+  border-radius: 14px;
+  border-color: rgba(255, 209, 102, 0.42);
+  background:
+    linear-gradient(150deg, rgba(20, 44, 82, 0.9), rgba(6, 16, 34, 0.82));
+  box-shadow:
+    0 18px 42px -22px rgba(0, 0, 0, 0.95),
+    0 0 26px -12px rgba(255, 190, 90, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: checkpointToastIn 2.6s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+.race-checkpoint-badge {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 10px;
+  background: linear-gradient(160deg, rgba(255, 209, 102, 0.26), rgba(255, 122, 69, 0.18));
+  border: 1px solid rgba(255, 209, 102, 0.45);
+  color: #ffe08a;
+}
+
+.race-checkpoint-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.race-checkpoint-kicker {
+  color: #ffcf8a;
+  font-family: var(--font-tech);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.race-checkpoint-copy strong {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.race-checkpoint-diff {
+  flex: none;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-family: var(--font-tech);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  border: 1px solid rgba(150, 198, 255, 0.26);
+  background: rgba(142, 190, 250, 0.12);
+  color: #d7ebff;
+}
+
+.race-checkpoint-diff-medium { border-color: rgba(255, 209, 102, 0.42); color: #ffe4a3; background: rgba(255, 209, 102, 0.12); }
+.race-checkpoint-diff-hard { border-color: rgba(255, 138, 92, 0.46); color: #ffc2a3; background: rgba(255, 122, 69, 0.14); }
+.race-checkpoint-diff-expert { border-color: rgba(255, 94, 128, 0.5); color: #ffc1d2; background: rgba(255, 72, 112, 0.16); }
+
+@keyframes checkpointToastIn {
+  0% { opacity: 0; transform: translate(-50%, -10px) scale(0.94); }
+  10% { opacity: 1; transform: translate(-50%, 0) scale(1.02); }
+  18% { transform: translate(-50%, 0) scale(1); }
+  82% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -8px) scale(0.98); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .race-checkpoint-toast { animation: none; }
+}
+
 /* ---------- Live standings ---------- */
 
 .race-standings {
@@ -993,6 +1086,10 @@
 
   .race-finished-banner {
     top: 84px;
+  }
+
+  .race-checkpoint-toast {
+    top: 76px;
   }
 }
 

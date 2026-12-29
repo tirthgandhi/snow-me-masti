@@ -324,9 +324,189 @@ export function buildWedgeGeometry(length = 64, width = 36, height = 12) {
   return geom;
 }
 
+// ---------- detailed instanced geometry (mountains, cliffs, boulders) ----------
+
+function pushRingGeometry(geomData, radial, ringCount, ringPoint, apexPoint, colorPoint) {
+  const { positions, colors, indices } = geomData;
+  for (let j = 0; j < ringCount; j += 1) {
+    for (let i = 0; i < radial; i += 1) {
+      const a = (i / radial) * TAU;
+      const t = j / (ringCount - 1);
+      const p = ringPoint(a, t, i, j);
+      positions.push(p.x, p.y, p.z);
+      const c = colorPoint(p, a, t, i, j);
+      colors.push(c.r, c.g, c.b);
+    }
+  }
+  const apexIndex = positions.length / 3;
+  const apex = apexPoint();
+  positions.push(apex.x, apex.y, apex.z);
+  const apexColor = colorPoint({ ...apex, apex: true }, 0, 1, 0, ringCount);
+  colors.push(apexColor.r, apexColor.g, apexColor.b);
+
+  for (let j = 0; j < ringCount - 1; j += 1) {
+    for (let i = 0; i < radial; i += 1) {
+      const i1 = (i + 1) % radial;
+      const a0 = j * radial + i;
+      const a1 = j * radial + i1;
+      const b0 = (j + 1) * radial + i;
+      const b1 = (j + 1) * radial + i1;
+      indices.push(a0, b0, b1, a0, b1, a1);
+    }
+  }
+  const topBase = (ringCount - 1) * radial;
+  for (let i = 0; i < radial; i += 1) {
+    const i1 = (i + 1) % radial;
+    indices.push(topBase + i, apexIndex, topBase + i1);
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/**
+ * Jagged alpine peak with ridged spurs, asymmetric lean and vertex-coloured snow
+ * above a wavy snowline. Unit height (0..1) and roughly unit base radius; scale
+ * per instance as radius / height.
+ */
+export function buildMountainGeometry({
+  seed = 1,
+  radial = 16,
+  rings = 10,
+  rockColor = "#6f83a3",
+  snowColor = "#f3f8ff",
+} = {}) {
+  const rng = mulberry32(seed * 7919 + 13);
+  const p1 = rng() * TAU;
+  const p2 = rng() * TAU;
+  const p3 = rng() * TAU;
+  const p4 = rng() * TAU;
+  const rock = new THREE.Color(rockColor);
+  const snow = new THREE.Color(snowColor);
+  const shade = new THREE.Color();
+  const geomData = { positions: [], colors: [], indices: [] };
+
+  return pushRingGeometry(
+    geomData,
+    radial,
+    rings,
+    (a, t) => {
+      const profile = Math.pow(1 - t, 1.32) * 1.02 + 0.015;
+      const ridge = 1
+        + 0.24 * Math.sin(a * 3 + p1 + t * 2.4) * (0.35 + t * 0.9)
+        + 0.15 * Math.sin(a * 5 + p2 - t * 3.1)
+        + 0.075 * Math.sin(a * 9 + p3 + t * 5.0);
+      const jag = 1 + (Math.sin(a * 13 + p4 + t * 17) * 0.5) * 0.1;
+      const r = profile * ridge * jag;
+      const y = t + Math.sin(a * 4 + p2 + t * 6) * 0.018 * Math.sin(t * Math.PI);
+      const lean = 0.12 * t * t;
+      return {
+        x: Math.cos(a) * r + Math.cos(p4) * lean,
+        y,
+        z: Math.sin(a) * r + Math.sin(p4) * lean,
+      };
+    },
+    () => ({ x: Math.cos(p4) * 0.1, y: 1.0, z: Math.sin(p4) * 0.1 }),
+    (p, a, t) => {
+      const snowline = 0.44 + 0.1 * Math.sin(a * 4 + p3) + 0.05 * Math.sin(a * 7 + p2);
+      const spurExposure = Math.max(0, Math.sin(a * 3 + p1 + t * 2.4)) * 0.26 * (1 - t * 0.4);
+      const snowMix = p.apex
+        ? 1
+        : Math.min(1, Math.max(0, (t + 0.06 - snowline + 0.12 - spurExposure) / 0.34));
+      const smooth = snowMix * snowMix * (3 - 2 * snowMix);
+      const strata = 0.82
+        + 0.1 * Math.sin(t * 24 + a * 2)
+        + 0.09 * Math.sin(a * 6 + p1);
+      shade.copy(rock).multiplyScalar(strata).lerp(snow, smooth);
+      return shade;
+    },
+  );
+}
+
+/**
+ * Sheer rock monolith with stratum banding and a wind-blown snow cap, used for
+ * cliff walls flanking the steep pass and the valley finish.
+ */
+export function buildCliffGeometry({
+  seed = 1,
+  radial = 10,
+  rings = 7,
+  rockColor = "#5e718f",
+  snowColor = "#f3f8ff",
+} = {}) {
+  const rng = mulberry32(seed * 6151 + 29);
+  const p1 = rng() * TAU;
+  const p2 = rng() * TAU;
+  const p3 = rng() * TAU;
+  const rock = new THREE.Color(rockColor);
+  const snow = new THREE.Color(snowColor);
+  const shade = new THREE.Color();
+  const geomData = { positions: [], colors: [], indices: [] };
+
+  return pushRingGeometry(
+    geomData,
+    radial,
+    rings,
+    (a, t) => {
+      const profile = (1.04 - 0.58 * Math.pow(t, 0.9))
+        * (1 + 0.1 * Math.sin(t * 8 + p1));
+      const angular = 1
+        + 0.16 * Math.sin(a * 2 + p1 + t * 2.0)
+        + 0.1 * Math.sin(a * 4 + p2 - t * 3.0)
+        + 0.06 * Math.sin(a * 7 + p3 + t * 5.0);
+      const jag = 1 + Math.sin(a * 11 + p3 + t * 15) * 0.05;
+      const r = profile * angular * jag;
+      return {
+        x: Math.cos(a) * r,
+        y: t + Math.sin(a * 3 + p2 + t * 5) * 0.018,
+        z: Math.sin(a) * r,
+      };
+    },
+    () => ({ x: Math.cos(p2) * 0.12, y: 1.05, z: Math.sin(p2) * 0.12 }),
+    (p, a, t) => {
+      const capLine = 0.72 + 0.09 * Math.sin(a * 3 + p1) + 0.05 * Math.sin(a * 5 + p3);
+      const snowMix = p.apex
+        ? 1
+        : Math.min(1, Math.max(0, (t - capLine + 0.08) / 0.16));
+      const smooth = snowMix * snowMix * (3 - 2 * snowMix);
+      const strata = 0.7
+        + 0.16 * Math.sin(t * 20 + p1)
+        + 0.1 * Math.sin(a * 3 + p2 + t * 4)
+        + 0.06 * Math.sin(a * 7 + p3);
+      shade.copy(rock).multiplyScalar(strata).lerp(snow, smooth);
+      return shade;
+    },
+  );
+}
+
+/** Craggy boulder unit mesh (shared by instanced rocks and obstacle clusters). */
+export function buildBoulderGeometry(seed = 1) {
+  const geometry = new THREE.IcosahedronGeometry(1, 1);
+  const pos = geometry.attributes.position;
+  for (let i = 0; i < pos.count; i += 1) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const d = 0.84
+      + 0.15 * Math.sin(x * 3.1 + seed * 1.7) * Math.cos(z * 2.7 + y * 1.9 + seed)
+      + 0.1 * Math.sin(y * 4.3 + x * 2.1 + seed * 0.9)
+      + 0.05 * Math.cos(z * 6.1 - x * 3.4);
+    pos.setXYZ(i, x * d, y * d * 0.92, z * d);
+  }
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
 /**
  * Deterministic scenery scatter: returns world-space transforms for instanced
- * pine trees, rocks, crystals, bushes, lantern posts and distant peaks.
+ * pine trees, rocks, crystals, bushes, lantern posts, cliff walls and distant
+ * peaks.
  */
 export function scatterScenery(map, geometry, qualityFactor = 1) {
   const rng = mulberry32(hashString(`${map.id}-scenery`));
@@ -395,11 +575,15 @@ export function scatterScenery(map, geometry, qualityFactor = 1) {
   for (let i = 0; i < pineCount; i += 1) {
     const p = sampleGround(1, 76);
     if (!p) continue;
+    // Trees near the race corridor get the detailed multi-tier LOD; the rest
+    // use the cheaper three-tier LOD. Both are instanced.
+    const trackDistance = nearestTrackSample(geometry, p.x, p.z).distance;
     pines.push({
       ...p,
       scale: 0.7 + rng() * 0.95,
       rotation: rng() * TAU,
       tint: 0.82 + rng() * 0.36,
+      near: trackDistance < hw + 235,
     });
   }
 
@@ -463,9 +647,61 @@ export function scatterScenery(map, geometry, qualityFactor = 1) {
       height: (envType === "cave" ? 260 : 340) + rng() * (envType === "cave" ? 260 : 360),
       radius: (envType === "cave" ? 90 : 150) + rng() * 150,
       rotation: rng() * TAU,
+      variant: i % 3,
       snow: envType !== "cave",
       dark: envType === "cave",
     });
+  }
+
+  // Cliff walls and rock outcrops framing the route. On the downhill trail they
+  // flank the summit, steep pass and finish straight, leaving the frozen valley
+  // basin open. Other arenas get a ring of outcrops around the terrain bowl.
+  const cliffs = [];
+  if (geometry.downhill) {
+    const cliffRanges = [
+      { from: 0.03, to: 0.22, count: 8 },
+      { from: 0.45, to: 0.635, count: 11 },
+      { from: 0.865, to: 0.985, count: 7 },
+    ];
+    for (const range of cliffRanges) {
+      for (let i = 0; i < range.count; i += 1) {
+        const s = range.from + ((i + 0.25 + rng() * 0.5) / range.count) * (range.to - range.from);
+        const side = i % 2 === 0 ? -1 : 1;
+        const lateral = hw + 88 + rng() * 125;
+        const point = geometry.pointAt(s, side * lateral);
+        const profile = downhillCenterAt(map, point.z);
+        const absLateral = Math.abs(point.x - profile.x);
+        if (profile.s > 0.635 && profile.s < 0.86 && absLateral < 320) continue;
+        cliffs.push({
+          x: point.x,
+          y: terrainHeightAt(map, point.x, point.z) - 6,
+          z: point.z,
+          radius: 26 + rng() * 22,
+          height: 46 + rng() * 62 + (range.from > 0.4 && range.to < 0.7 ? 28 : 0),
+          rotation: rng() * TAU,
+          variant: i % 2,
+        });
+      }
+    }
+  } else {
+    const cliffCount = envType === "cave" ? 10 : 12;
+    for (let i = 0; i < cliffCount; i += 1) {
+      const angle = (i / cliffCount) * TAU + (rng() - 0.5) * 0.3;
+      const radiusX = halfX * (0.62 + rng() * 0.14);
+      const radiusZ = halfZ * (0.62 + rng() * 0.14);
+      const x = centerX + Math.cos(angle) * radiusX;
+      const z = centerZ + Math.sin(angle) * radiusZ;
+      if (!validGroundPoint(x, z, 120)) continue;
+      cliffs.push({
+        x,
+        y: terrainHeightAt(map, x, z) - 6,
+        z,
+        radius: 22 + rng() * 18,
+        height: 38 + rng() * 52,
+        rotation: rng() * TAU,
+        variant: i % 2,
+      });
+    }
   }
 
   // Lantern posts along the track edge (more on night trails and long descents).
@@ -491,7 +727,7 @@ export function scatterScenery(map, geometry, qualityFactor = 1) {
     });
   }
 
-  return { pines, rocks, crystals, bushes, iceSpikes, mountains, lamps };
+  return { pines, rocks, crystals, bushes, iceSpikes, mountains, cliffs, lamps };
 }
 
 /**

@@ -20,6 +20,7 @@ import {
 import {
   DEFAULT_SKATER_ID,
   DEFAULT_SLED_ID,
+  DIFFICULTY_LABELS,
   DOWNHILL_SECTIONS,
   GAME_MODES,
   MAPS,
@@ -246,6 +247,54 @@ export default function RaceView() {
     if (ok) setPaused(false);
   }, [endPractice]);
 
+  // Downhill checkpoint crossings: chime + transient HUD toast with the next section.
+  const raceDownhill = map.route === "downhill";
+  const checkpointList = useMemo(() => {
+    if (!raceDownhill) return [];
+    if (Array.isArray(map.checkpoints) && map.checkpoints.length) return map.checkpoints;
+    const sections = map.sections?.length ? map.sections : DOWNHILL_SECTIONS;
+    return sections.slice(1).map((section) => section.from);
+  }, [map, raceDownhill]);
+  const rawRaceProgress = myPlayer
+    ? Number(myPlayer.progress ?? myPlayer.trackS ?? 0) || 0
+    : 0;
+  const checkpointsCleared = checkpointList.filter((cp) => rawRaceProgress >= cp).length;
+  const [checkpointFlash, setCheckpointFlash] = useState(null);
+  const checkpointRef = useRef({ count: 0, status: null });
+  const checkpointTimerRef = useRef(null);
+  useEffect(() => {
+    const prev = checkpointRef.current;
+    if (room.status !== "racing") {
+      prev.count = checkpointsCleared;
+      prev.status = room.status;
+      return;
+    }
+    if (prev.status !== "racing") {
+      prev.count = checkpointsCleared;
+      prev.status = room.status;
+      return;
+    }
+    if (checkpointsCleared > prev.count) {
+      const count = Math.min(checkpointsCleared, checkpointList.length);
+      const section = map.sections?.[count] || null;
+      gameAudio.checkpoint();
+      setCheckpointFlash({
+        id: `${count}-${Date.now()}`,
+        count,
+        total: checkpointList.length,
+        label: section?.name || `Checkpoint ${count}`,
+        difficulty: section?.difficulty || null,
+      });
+      window.clearTimeout(checkpointTimerRef.current);
+      checkpointTimerRef.current = window.setTimeout(() => {
+        setCheckpointFlash(null);
+      }, 2600);
+    }
+    prev.count = checkpointsCleared;
+    prev.status = room.status;
+  }, [checkpointsCleared, checkpointList, map, room.status]);
+  useEffect(() => () => window.clearTimeout(checkpointTimerRef.current), []);
+
   if (!myPlayer) return null;
 
   const racing = room.status === "racing";
@@ -432,12 +481,29 @@ export default function RaceView() {
             {myPlayer.finished
               ? "COURSE COMPLETE"
               : downhill
-                ? `${Math.max(0, 100 - progressPct)}% TO VALLEY`
+                ? `${!isPractice && checkpointList.length ? `CP ${Math.min(checkpointsCleared, checkpointList.length)}/${checkpointList.length} · ` : ""}${Math.max(0, 100 - progressPct)}% TO VALLEY`
                 : `${Math.max(0, room.laps - (myPlayer.lapsCompleted || 0))} LAP${room.laps - (myPlayer.lapsCompleted || 0) === 1 ? "" : "S"} TO GO`}
           </span>
           <span>FINISH</span>
         </div>
       </div>
+
+      {checkpointFlash && !myPlayer.finished && (
+        <div key={checkpointFlash.id} className="race-checkpoint-toast glass-hud" role="status" aria-live="polite">
+          <span className="race-checkpoint-badge"><Flag size={15} /></span>
+          <span className="race-checkpoint-copy">
+            <span className="race-checkpoint-kicker">
+              CHECKPOINT {checkpointFlash.count}/{checkpointFlash.total}
+            </span>
+            <strong>{checkpointFlash.label}</strong>
+          </span>
+          {checkpointFlash.difficulty && (
+            <em className={`race-checkpoint-diff race-checkpoint-diff-${checkpointFlash.difficulty}`}>
+              {DIFFICULTY_LABELS[checkpointFlash.difficulty] || checkpointFlash.difficulty}
+            </em>
+          )}
+        </div>
+      )}
 
       {/* ---------- Live standings ---------- */}
       <aside className="race-standings glass-hud" aria-label="Live standings">
