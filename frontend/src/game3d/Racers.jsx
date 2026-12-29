@@ -3,6 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { SHOP_ITEM_BY_ID, SKATER_BY_ID, SKATERS, SLED_BY_ID, SLEDS } from "@snow-me-masti/shared";
 import { pbrMaterial } from "./materials.js";
+import { getContactShadowTexture } from "./pbrTextures.js";
 
 const SLED_SHAPES = {
   wide: { length: 50, width: 21 },
@@ -373,6 +374,21 @@ function RacerModel({ meta, quality, frameRef }) {
   const shinRRef = useRef(null);
   const footLRef = useRef(null);
   const footRRef = useRef(null);
+  const contactRef = useRef(null);
+
+  // Soft grounding blob under each racer (helps low/medium presets without shadow maps).
+  const contactMaterial = useMemo(() => new THREE.MeshBasicMaterial({
+    map: getContactShadowTexture(),
+    color: "#0a1628",
+    transparent: true,
+    opacity: 0.5,
+    depthWrite: false,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  }), []);
+  useEffect(() => () => contactMaterial.dispose(), [contactMaterial]);
 
   // Smooth animation state (per racer, no React re-renders).
   const animRef = useRef({
@@ -467,9 +483,11 @@ function RacerModel({ meta, quality, frameRef }) {
     const time = state.clock.elapsedTime;
     const dt = Math.min(0.05, delta);
     const data = frameRef?.current?.get(meta.id) || null;
+    const contact = contactRef.current;
     if (!data) {
       body.visible = false;
       sprite.visible = false;
+      if (contact) contact.visible = false;
       return;
     }
     body.visible = true;
@@ -477,6 +495,16 @@ function RacerModel({ meta, quality, frameRef }) {
     sprite.position.set(data.x, data.worldY + 48, data.z);
 
     body.position.set(data.x, data.worldY + 1.6, data.z);
+
+    if (contact) {
+      const trackY = Number.isFinite(data.trackY) ? data.trackY : data.worldY - 1.6;
+      const airHeight = Math.max(0, (Number(data.worldY) || trackY) - trackY);
+      contact.visible = true;
+      contact.position.set(data.x, trackY + 0.6, data.z);
+      contact.rotation.set(-Math.PI / 2, 0, -(Number(data.heading) || 0));
+      contact.scale.set(length * 1.15, width * 2.35, 1);
+      contact.material.opacity = 0.5 * Math.max(0.1, 1 - airHeight / 95);
+    }
     const speedRatio = Math.max(0, Math.min(1.25, Math.abs(data.speed) / 380));
     const boosting = Boolean(data.boosting);
     const finished = Boolean(data.finished);
@@ -889,6 +917,11 @@ function RacerModel({ meta, quality, frameRef }) {
           </mesh>
         </group>
       </group>
+
+      {/* Soft contact shadow blob (world-space, stays flat on the track). */}
+      <mesh ref={contactRef} visible={false} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1} material={contactMaterial}>
+        <planeGeometry args={[1, 1]} />
+      </mesh>
 
       {/* Nameplate sprite lives in world space and is updated in useFrame. */}
       <primitive object={sprite} />

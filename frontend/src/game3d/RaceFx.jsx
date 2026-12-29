@@ -6,9 +6,10 @@ import { cameraSensitivityFactor } from "../lib/settings.js";
 import { resolveRacerLooks } from "./Racers.jsx";
 
 const CAMERA_MODES = [
-  { id: "chase", label: "Chase", distance: 112, height: 46, ahead: 52, fov: 62 },
-  { id: "far", label: "Wide", distance: 172, height: 84, ahead: 78, fov: 55 },
-  { id: "hood", label: "Close", distance: 34, height: 20, ahead: 80, fov: 72 },
+  // Closer default framing keeps the bunny readable without covering the track ahead.
+  { id: "chase", label: "Chase", distance: 96, height: 40, ahead: 60, fov: 62 },
+  { id: "far", label: "Wide", distance: 164, height: 80, ahead: 84, fov: 55 },
+  { id: "hood", label: "Close", distance: 32, height: 19, ahead: 84, fov: 72 },
 ];
 
 const TRAIL_PALETTES = {
@@ -122,7 +123,7 @@ export function RaceCamera({ net, settings, reducedMotion = false }) {
       // Behind the racer: heading points travel direction, so add PI for behind.
       const behindAngle = r.heading + Math.PI + net.look.yaw;
       const pitchLift = Math.sin(net.look.pitch) * mode.distance;
-      const distance = mode.distance + speedRatio * 12 - r.boostPulse * 7;
+      const distance = mode.distance + speedRatio * 9 - r.boostPulse * 6;
       targetX = focus.x + Math.cos(behindAngle) * distance;
       targetZ = focus.z + Math.sin(behindAngle) * distance;
       // Terrain-aware floor: keep the camera above ridges behind the rider.

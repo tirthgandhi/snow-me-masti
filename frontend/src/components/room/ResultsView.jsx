@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import {
   Award,
   Check,
@@ -43,6 +43,7 @@ const PODIUM_ORDER = [1, 0, 2];
 export default function ResultsView() {
   const { room, playerId, myPlayer, leaveRoom, getServerNow } = useRoom();
   const navigate = useNavigate();
+  const reduceMotion = useReducedMotion();
   const launcher = useRaceLauncher();
   const account = useGameStore((state) => state.account);
   const refreshAccount = useGameStore((state) => state.refreshAccount);
@@ -147,6 +148,31 @@ export default function ResultsView() {
       <Snowfall count={30} className="results-snow" />
       <div className="results-aurora results-aurora-a" aria-hidden="true" />
       <div className="results-aurora results-aurora-b" aria-hidden="true" />
+
+      {/* Cinematic finish wipe: a brief light sweep that hands the 3D race off to the results. */}
+      {!reduceMotion && (
+        <motion.div
+          className="results-cinematic"
+          aria-hidden="true"
+          initial={{ opacity: 1 }}
+          animate={{ opacity: 0 }}
+          transition={{ duration: 0.9, ease: "easeOut" }}
+        >
+          <motion.span
+            className="results-cinematic-sweep"
+            initial={{ x: "-120%" }}
+            animate={{ x: "120%" }}
+            transition={{ duration: 0.85, ease: [0.22, 0.61, 0.36, 1] }}
+          />
+          <motion.strong
+            initial={{ opacity: 0, scale: 0.9, letterSpacing: "0.2em" }}
+            animate={{ opacity: [0, 1, 0], scale: 1.04, letterSpacing: "0.34em" }}
+            transition={{ duration: 0.8, times: [0, 0.35, 1], ease: "easeOut" }}
+          >
+            FINISH
+          </motion.strong>
+        </motion.div>
+      )}
 
       <motion.header
         className="results-hero"

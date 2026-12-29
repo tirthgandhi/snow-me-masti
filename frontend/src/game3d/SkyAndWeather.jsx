@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
-import { mulberry32 } from "./builders.js";
+import { hashString, mulberry32 } from "./builders.js";
 import { getSoftDiscTexture } from "./pbrTextures.js";
 import { shaderTime } from "./materials.js";
 
@@ -499,6 +499,143 @@ export function WeatherParticles({ map, geometry, quality }) {
       material={built.material}
       frustumCulled={false}
       renderOrder={5}
+    />
+  );
+}
+
+// ---------- wind-blown ground snow (low spindrift streaks) ----------
+
+const DRIFT_VERTEX = /* glsl */ `
+  attribute float aSeed;
+  attribute float aSize;
+  uniform float uTime;
+  uniform vec3 uCam;
+  uniform vec2 uWind;
+  uniform vec3 uBox;
+  uniform float uSize;
+  uniform float uPixelRatio;
+  varying float vAlpha;
+
+  void main() {
+    vec3 p = position;
+    float speed = 0.7 + aSeed * 0.9;
+    p.x += uTime * uWind.x * speed;
+    p.z += uTime * uWind.y * speed;
+    p.y += sin(uTime * 1.7 + aSeed * 43.0) * 1.5;
+
+    vec3 origin = vec3(uCam.x - uBox.x * 0.5, uCam.y - 46.0, uCam.z - uBox.z * 0.5);
+    vec3 world = origin + mod(p - origin, uBox);
+
+    vec4 mv = viewMatrix * vec4(world, 1.0);
+    float dist = max(1.0, -mv.z);
+    gl_Position = projectionMatrix * mv;
+    gl_PointSize = clamp(aSize * uSize * uPixelRatio * (250.0 / dist), 2.0, 34.0);
+
+    float nearFade = smoothstep(7.0, 22.0, dist);
+    float farFade = 1.0 - smoothstep(150.0, 250.0, dist);
+    vAlpha = nearFade * farFade * (0.55 + 0.45 * sin(uTime * 2.3 + aSeed * 61.0));
+  }
+`;
+
+const DRIFT_FRAGMENT = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  varying float vAlpha;
+
+  void main() {
+    vec2 q = gl_PointCoord - 0.5;
+    float streak = smoothstep(0.5, 0.0, abs(q.y) * 11.0) * smoothstep(0.5, 0.06, abs(q.x));
+    float alpha = streak * vAlpha * uOpacity;
+    if (alpha < 0.015) discard;
+    gl_FragColor = vec4(uColor, alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+/** Low snow spindrift racing across the track, driven entirely on the GPU. */
+export function WindDrift({ map, quality }) {
+  const weather = map.weather || {};
+  const gl = useThree((state) => state.gl);
+  const pointsRef = useRef(null);
+  const enabled = map.envType !== "cave" && quality.mist !== false && (weather.wind || 0) > 0.05;
+  const isBlizzard = weather.type === "blizzard";
+  const isNight = Boolean(weather.night);
+  const count = Math.max(
+    18,
+    Math.min(
+      220,
+      Math.round(
+        110
+        * (weather.wind || 0)
+        * (isBlizzard ? 1.55 : 1)
+        * (quality.particles || 1),
+      ),
+    ),
+  );
+
+  const built = useMemo(() => {
+    const rng = mulberry32(hashString(`${map.id}-drift`));
+    const box = new THREE.Vector3(340, 24, 340);
+    const positions = new Float32Array(count * 3);
+    const seeds = new Float32Array(count);
+    const sizes = new Float32Array(count);
+    for (let i = 0; i < count; i += 1) {
+      positions[i * 3] = rng() * box.x;
+      positions[i * 3 + 1] = rng() * box.y;
+      positions[i * 3 + 2] = rng() * box.z;
+      seeds[i] = rng();
+      sizes[i] = 0.6 + rng() * 1.1;
+    }
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geom.setAttribute("aSeed", new THREE.BufferAttribute(seeds, 1));
+    geom.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
+    geom.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
+
+    const dir = Number.isFinite(weather.windDir) ? weather.windDir : 0.8;
+    const windSpeed = (isBlizzard ? 210 : 78) * (0.35 + (weather.wind || 0) * 1.1);
+    const material = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: shaderTime,
+        uCam: { value: new THREE.Vector3() },
+        uWind: { value: new THREE.Vector2(Math.cos(dir) * windSpeed, Math.sin(dir) * windSpeed) },
+        uBox: { value: box },
+        uSize: { value: isBlizzard ? 1.5 : 1.05 },
+        uPixelRatio: { value: 1 },
+        uColor: { value: new THREE.Color(isNight ? "#cfe4ff" : "#f6fbff") },
+        uOpacity: { value: isNight ? 0.3 : isBlizzard ? 0.58 : 0.42 },
+      },
+      vertexShader: DRIFT_VERTEX,
+      fragmentShader: DRIFT_FRAGMENT,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      blending: THREE.NormalBlending,
+    });
+    return { geom, material };
+  }, [count, isBlizzard, isNight, map.id, weather.wind, weather.windDir]);
+
+  useEffect(() => () => {
+    built.geom.dispose();
+    built.material.dispose();
+  }, [built]);
+
+  useFrame((state) => {
+    if (!enabled) return;
+    built.material.uniforms.uCam.value.copy(state.camera.position);
+    built.material.uniforms.uPixelRatio.value = gl.getPixelRatio();
+  });
+
+  if (!enabled) return null;
+
+  return (
+    <points
+      ref={pointsRef}
+      geometry={built.geom}
+      material={built.material}
+      frustumCulled={false}
+      renderOrder={4}
     />
   );
 }

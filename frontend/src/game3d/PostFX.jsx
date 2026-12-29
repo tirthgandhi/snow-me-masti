@@ -20,6 +20,7 @@ const GradeShader = {
     tDiffuse: { value: null },
     uTime: { value: 0 },
     uBoost: { value: 0 },
+    uSpeed: { value: 0 },
     uNight: { value: 0 },
     uVignette: { value: 0.3 },
     uSaturation: { value: 1.12 },
@@ -36,6 +37,7 @@ const GradeShader = {
     uniform sampler2D tDiffuse;
     uniform float uTime;
     uniform float uBoost;
+    uniform float uSpeed;
     uniform float uNight;
     uniform float uVignette;
     uniform float uSaturation;
@@ -56,6 +58,21 @@ const GradeShader = {
       col.r = texture2D(tDiffuse, uv + dir * ca).r;
       col.g = texture2D(tDiffuse, uv).g;
       col.b = texture2D(tDiffuse, uv - dir * ca).b;
+
+      // Speed-scaled radial motion blur (subtle, edges only, skipped at low speed).
+      if (uSpeed > 0.01) {
+        float blur = uSpeed * 0.06 * r2 * smoothstep(0.015, 0.2, r2);
+        vec3 smear = vec3(0.0);
+        float weightSum = 0.0;
+        for (int i = 1; i <= 4; i++) {
+          float f = float(i) / 4.0;
+          float w = 1.0 - f * 0.6;
+          smear += texture2D(tDiffuse, uv - dir * blur * f).rgb * w;
+          weightSum += w;
+        }
+        float mixAmt = clamp(uSpeed * 0.55 * smoothstep(0.03, 0.22, r2), 0.0, 0.5);
+        col = mix(col, smear / weightSum, mixAmt);
+      }
 
       // split tone: cool shadows, warm highlights
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -154,6 +171,11 @@ export function PostProcessing({ quality, net, map }) {
       const boost = Math.max(0, Math.min(1, Number(net?.boostFx) || 0));
       uniforms.uBoost.value = boost;
       uniforms.uNight.value = map?.weather?.night ? 1 : 0;
+      const local = net?.predictor?.visual?.();
+      const reduced = Boolean(net?.getSettings?.().reducedMotion);
+      const rawSpeed = Math.min(1.2, Math.abs(Number(local?.speed) || 0) / 350);
+      const speedTarget = reduced ? 0 : Math.max(0, rawSpeed - 0.28) / 0.72;
+      uniforms.uSpeed.value += (speedTarget - uniforms.uSpeed.value) * (1 - Math.exp(-6 * Math.min(0.05, delta)));
     }
     composer.render(delta);
   }, enabled ? 1 : 0);

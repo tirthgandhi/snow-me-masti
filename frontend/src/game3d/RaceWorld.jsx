@@ -1,7 +1,7 @@
 import { memo, useMemo, useRef } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { SkyAndWeather, WeatherParticles } from "./SkyAndWeather.jsx";
+import { SkyAndWeather, WeatherParticles, WindDrift } from "./SkyAndWeather.jsx";
 import { SkyEnvironment, MistBanks, SunShafts } from "./Atmosphere.jsx";
 import { PostProcessing, AdaptiveQuality } from "./PostFX.jsx";
 import { TrackWorld } from "./TrackWorld.jsx";
@@ -105,6 +105,7 @@ export const RaceCanvas3D = memo(function RaceCanvas3D({
       <MistBanks map={map} quality={quality} reducedMotion={Boolean(settings.reducedMotion)} />
       <SunShafts map={map} quality={quality} />
       <WeatherParticles map={map} geometry={geometry} quality={quality} />
+      <WindDrift map={map} quality={quality} />
       <RapierWorld
         geometry={geometry}
         players={players}
